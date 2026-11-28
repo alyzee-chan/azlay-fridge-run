@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Azlay Fridge Run - Kitchen Escape</title>
+  <meta name="description" content="A warm, artisanal indie physics platformer with sneaky Level Devil surprise traps. Escape the kitchen with your breakfast intact!">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&family=Nunito:wght@700;900&display=swap" rel="stylesheet">
+  
+  <!-- CrazyGames SDK v3 -->
+  <script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script>
+  
+  <!-- Matter.js Physics Engine -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="game-wrapper">
+    <!-- Game Canvas -->
+    <canvas id="game-canvas" width="960" height="540"></canvas>
+
+    <!-- In-Game HUD -->
+    <header id="game-hud" class="hud-layer hidden">
+      <div class="hud-left">
+        <button id="btn-hud-menu" class="btn-icon" title="Menu" aria-label="Menu">
+          <svg viewBox="0 0 24 24" class="svg-icon"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg>
+        </button>
+        <button id="btn-hud-restart" class="btn-icon" title="Quick Restart (R)" aria-label="Restart">
+          <svg viewBox="0 0 24 24" class="svg-icon"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+        </button>
+        <div class="level-badge">
+          <span id="hud-level-title">Level 1</span>
+        </div>
+      </div>
+
+      <div class="hud-center">
+        <!-- Roof Food Integrity Tracker (Handcrafted Vector SVGs) -->
+        <div class="food-tracker" title="Keep food on roof for 3 stars!">
+          <!-- Egg Box SVG -->
+          <div id="tracker-egg" class="food-icon intact" title="Egg Box">
+            <svg viewBox="0 0 28 22" class="svg-food">
+              <rect x="2" y="7" width="24" height="13" rx="3" fill="#D8C2A7" stroke="#2B2118" stroke-width="2"/>
+              <ellipse cx="9" cy="9" rx="4.5" ry="5.5" fill="#FFFFFF" stroke="#2B2118" stroke-width="1.8"/>
+              <ellipse cx="19" cy="9" rx="4.5" ry="5.5" fill="#FFFFFF" stroke="#2B2118" stroke-width="1.8"/>
+              <path d="M2 13h24" stroke="#2B2118" stroke-width="1.8"/>
+            </svg>
+          </div>
+          <!-- Milk Bottle SVG -->
+          <div id="tracker-milk" class="food-icon intact" title="Fresh Milk">
+            <svg viewBox="0 0 22 28" class="svg-food">
+              <path d="M8 2h6v4l3 3v15a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V9l3-3V2z" fill="#FFFFFF" stroke="#2B2118" stroke-width="2"/>
+              <rect x="7" y="1" width="8" height="3" rx="1" fill="#4A89DC" stroke="#2B2118" stroke-width="1.5"/>
+              <path d="M6 14h10" stroke="#E3EDF7" stroke-width="2"/>
+              <path d="M8 18h6" stroke="#4A89DC" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <!-- Jam Jar SVG -->
+          <div id="tracker-jam" class="food-icon intact" title="Strawberry Jam">
+            <svg viewBox="0 0 24 26" class="svg-food">
+              <rect x="4" y="8" width="16" height="16" rx="4" fill="#DE4B43" stroke="#2B2118" stroke-width="2"/>
+              <rect x="2" y="4" width="20" height="5" rx="2" fill="#FAF6ED" stroke="#2B2118" stroke-width="2"/>
+              <path d="M5 4l3 5M11 4l3 5M17 4l2 5" stroke="#DE4B43" stroke-width="1.5"/>
+              <rect x="7" y="13" width="10" height="7" rx="1.5" fill="#FFFFFF" stroke="#2B2118" stroke-width="1.2"/>
+              <circle cx="12" cy="16.5" r="1.5" fill="#DE4B43"/>
+            </svg>
+          </div>
+        </div>
+        
+        <div id="hud-magnet-badge" class="magnet-badge hidden">
+          <svg viewBox="0 0 20 20" class="svg-pill-icon"><path d="M4 3v6a6 6 0 0 0 12 0V3h-3.5v6a2.5 2.5 0 0 1-5 0V3H4z" fill="#DE4B43" stroke="#2B2118" stroke-width="1.8"/><rect x="4" y="3" width="3.5" height="3" fill="#C8D3DB" stroke="#2B2118" stroke-width="1.5"/><rect x="12.5" y="3" width="3.5" height="3" fill="#C8D3DB" stroke="#2B2118" stroke-width="1.5"/></svg>
+          <span>MAGNET ON</span>
+        </div>
+
+        <div id="hud-checkpoint-badge" class="checkpoint-badge hidden">
+          <svg viewBox="0 0 20 20" class="svg-pill-icon"><path d="M4 2v16M4 3l11 4-11 4" fill="#DE4B43" stroke="#2B2118" stroke-width="2" stroke-linejoin="round"/></svg>
+          <span>CHECKPOINT REACHED</span>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <button id="btn-egg-magnet-ad" class="btn-ad-pill" title="Watch Ad to Stick Food with Magnet!">
+          <span class="ad-pill-tag">AD</span>
+          <svg viewBox="0 0 20 20" class="svg-pill-icon"><path d="M4 3v6a6 6 0 0 0 12 0V3h-3.5v6a2.5 2.5 0 0 1-5 0V3H4z" fill="#DE4B43" stroke="#2B2118" stroke-width="1.8"/><rect x="4" y="3" width="3.5" height="3" fill="#C8D3DB" stroke="#2B2118" stroke-width="1.5"/><rect x="12.5" y="3" width="3.5" height="3" fill="#C8D3DB" stroke="#2B2118" stroke-width="1.5"/></svg>
+          <span class="ad-pill-text">EGG MAGNET</span>
+        </button>
+        <button id="btn-skip-level-ad" class="btn-ad-pill" title="Watch Ad to Skip this Level">
+          <span class="ad-pill-tag">AD</span>
+          <svg viewBox="0 0 20 20" class="svg-pill-icon"><path d="M3 4l8 6-8 6V4zm8 0l8 6-8 6V4z" fill="#2B2118"/></svg>
+          <span class="ad-pill-text">SKIP</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Comic Speech Bubble on Death/Troll -->
+    <div id="comic-bubble" class="comic-bubble hidden">
+      <div id="comic-text">?!</div>
+      <div class="comic-tail"></div>
+    </div>
+
+    <!-- On-Screen Touch Controls (Mobile / Clickable) -->
+    <div id="touch-controls" class="touch-layer">
+      <div class="touch-dpad">
+        <button id="btn-touch-left" class="touch-btn" aria-label="Move Left">
+          <svg viewBox="0 0 24 24"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+          <span class="btn-label">LEFT</span>
+        </button>
+        <button id="btn-touch-right" class="touch-btn" aria-label="Move Right">
+          <svg viewBox="0 0 24 24"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+          <span class="btn-label">RIGHT</span>
+        </button>
+      </div>
+      <div class="touch-action">
+        <button id="btn-touch-jump" class="touch-btn btn-jump" aria-label="Jump / Double Jump">
+          <svg viewBox="0 0 24 24"><path d="M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z"/></svg>
+          <span class="btn-label">JUMP x2</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- MAIN MENU OVERLAY -->
+    <section id="menu-screen" class="overlay-screen active">
+      <div class="menu-card wood-card">
+        <div class="brand-badge">Azlay Studio</div>
+        <h1 class="game-title">
+          <span class="title-azlay">AZLAY</span>
+          <span class="title-fridge">FRIDGE RUN</span>
+        </h1>
+        <p class="tagline">Escape the kitchen! Beware sneaky surprise traps!</p>
+
+        <div class="menu-actions">
+          <button id="btn-play" class="btn-primary btn-big">
+            <svg viewBox="0 0 24 24" class="svg-btn-icon"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+            PLAY
+          </button>
+          <div class="menu-row">
+            <button id="btn-levels" class="btn-secondary">
+              <svg viewBox="0 0 24 24" class="svg-btn-icon"><path d="M3 4h8v8H3V4zm10 0h8v8h-8V4zM3 14h8v8H3v-8zm10 0h8v8h-8v-8z" fill="currentColor"/></svg>
+              LEVELS
+            </button>
+            <button id="btn-skins" class="btn-secondary">
+              <svg viewBox="0 0 24 24" class="svg-btn-icon"><path d="M12 3c-4.97 0-9 4.03-9 9 0 2.12.74 4.07 1.97 5.61L4.35 19H7v-2h2v2h2v-2h2v2h2v-2h2v2h2.65l-.62-1.39A8.96 8.96 0 0 0 21 12c0-4.97-4.03-9-9-9zm-3 8a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm6 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z" fill="currentColor"/></svg>
+              SKINS
+            </button>
+          </div>
+        </div>
+
+        <div class="footer-stats">
+          <span class="stats-label">Total Stars:</span>
+          <div class="stars-stat-badge">
+            <svg viewBox="0 0 24 24" class="svg-star-icon"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" fill="#F6C344" stroke="#2B2118" stroke-width="2" stroke-linejoin="round"/></svg>
+            <strong id="menu-total-stars">0 / 45</strong>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- LEVEL SELECT MODAL -->
+    <section id="levels-modal" class="overlay-screen hidden">
+      <div class="modal-card wood-card">
+        <div class="modal-header">
+          <h2>Select Kitchen Stage</h2>
+          <button id="btn-close-levels" class="btn-close" aria-label="Close">&times;</button>
+        </div>
+        <div class="levels-grid" id="levels-grid-container">
+          <!-- Populated dynamically via JS with SVG stars -->
+        </div>
+      </div>
+    </section>
+
+    <!-- SKINS SHOP MODAL -->
+    <section id="skins-modal" class="overlay-screen hidden">
+      <div class="modal-card wood-card">
+        <div class="modal-header">
+          <h2>Fridge Wardrobe</h2>
+          <button id="btn-close-skins" class="btn-close" aria-label="Close">&times;</button>
+        </div>
+        <p class="skins-subtitle">Pick your style! Unlock by earning stars or completing the game.</p>
+        <div class="skins-grid" id="skins-grid-container">
+          <!-- Populated dynamically via JS -->
+        </div>
+      </div>
+    </section>
+
+    <!-- LEVEL COMPLETE MODAL -->
+    <section id="win-modal" class="overlay-screen hidden">
+      <div class="modal-card wood-card win-card">
+        <div class="win-confetti-badge">
+          <svg viewBox="0 0 24 24" class="svg-pill-icon"><path d="M12 2l2.4 4.8 5.3.8-3.8 3.7.9 5.3-4.8-2.5-4.8 2.5.9-5.3-3.8-3.7 5.3-.8L12 2z" fill="#FFF"/></svg>
+          STAGE CLEAR!
+        </div>
+        <h2 id="win-level-title">Level 1 Cleared!</h2>
+        <div class="win-stars" id="win-stars-display">
+          <!-- Populated dynamically with SVG stars -->
+        </div>
+        <p id="win-comment" class="win-comment">Safe and sound! Zero eggs broken.</p>
+
+        <div class="modal-actions">
+          <button id="btn-win-replay" class="btn-secondary">
+            <svg viewBox="0 0 24 24" class="svg-btn-icon"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" fill="currentColor"/></svg>
+            REPLAY
+          </button>
+          <button id="btn-win-next" class="btn-primary">
+            NEXT LEVEL
+            <svg viewBox="0 0 24 24" class="svg-btn-icon"><path d="M5 13h11.86l-5.43 5.43 1.42 1.42L21.7 12l-8.85-8.85-1.42 1.42L16.86 11H5v2z" fill="currentColor"/></svg>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- GRAND FINALE / ESCAPED TO THE GARDEN (LEVEL 15 COMPLETE) -->
+    <section id="finale-modal" class="overlay-screen hidden">
+      <div class="modal-card garden-card">
+        <div class="grand-badge">
+          <svg viewBox="0 0 24 24" class="svg-pill-icon"><path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5zm14 3c0 .6-.4 1-1 1H6c-.6 0-1-.4-1-1v-1h14v1z" fill="#2B2118"/></svg>
+          FREEDOM!
+        </div>
+        <h2 class="grand-title">YOU ESCAPED THE KITCHEN!</h2>
+        <p class="grand-desc">The fridge finally reached the warm garden lawn under the sun! No more flying toast, falling salt or sneaky trapdoors!</p>
+        
+        <div class="crown-unlock-box">
+          <div class="crown-icon-wrap">
+            <svg viewBox="0 0 36 36" class="svg-crown-big">
+              <path d="M7 24L4 9l7 7 7-9 7 9 7-7-3 15H7z" fill="#FFD700" stroke="#2B2118" stroke-width="2.5" stroke-linejoin="round"/>
+              <rect x="5" y="25" width="26" height="4" rx="2" fill="#FFA500" stroke="#2B2118" stroke-width="2"/>
+              <circle cx="4" cy="9" r="2" fill="#DE4B43"/>
+              <circle cx="18" cy="7" r="2.5" fill="#4A89DC"/>
+              <circle cx="32" cy="9" r="2" fill="#DE4B43"/>
+            </svg>
+          </div>
+          <div class="crown-text">
+            <strong>NEW SKIN UNLOCKED:</strong>
+            <span>Golden Crown Fridge</span>
+          </div>
+        </div>
+
+        <div class="final-score-box">
+          <span>Breakfast Stars Saved:</span>
+          <div class="stars-stat-badge">
+            <svg viewBox="0 0 24 24" class="svg-star-icon"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" fill="#F6C344" stroke="#2B2118" stroke-width="2" stroke-linejoin="round"/></svg>
+            <strong id="finale-stars">45 / 45</strong>
+          </div>
+        </div>
+
+        <div class="modal-actions">
+          <button id="btn-finale-skins" class="btn-secondary">WEAR GOLDEN CROWN</button>
+          <button id="btn-finale-levels" class="btn-primary">PLAY ANY LEVEL</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- SIMULATED REWARDED AD DIALOG (FALLBACK FOR LOCAL/DEV) -->
+    <div id="ad-sim-modal" class="overlay-screen hidden">
+      <div class="ad-sim-card">
+        <div class="ad-spinner"></div>
+        <h3>Playing Sponsor Message...</h3>
+        <p id="ad-sim-timer">Reward unlocks in 3s</p>
+      </div>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
