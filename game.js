@@ -231,10 +231,17 @@
     }
 
     async init() {
+      if (window.location.protocol === 'file:') {
+        console.log('[CrazyGames SDK v3] Local file:// protocol detected, using offline mode.');
+        return;
+      }
       if (window.CrazyGames && window.CrazyGames.SDK) {
         try {
           this.sdk = window.CrazyGames.SDK;
-          await this.sdk.init();
+          await Promise.race([
+            this.sdk.init(),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('SDK init timeout')), 1500))
+          ]);
           this.initialized = true;
           console.log('[CrazyGames SDK v3] Initialized');
         } catch (e) {
@@ -2681,19 +2688,33 @@
     }
   }
 
-  // --- INIT ---
-  async function init() {
+  // --- INIT (Synchronous UI & Input startup, non-blocking SDK) ---
+  function init() {
     loadGameData();
-    crazy.loadingStart();
-    await crazy.init();
-    crazy.loadingStop();
-
     setupInputs();
     updateMenuStars();
-
     requestAnimationFrame(gameLoop);
+
+    // Initialize CrazyGames SDK asynchronously without blocking input or rendering
+    if (window.location.protocol !== 'file:') {
+      try {
+        crazy.loadingStart();
+        crazy.init().finally(() => {
+          crazy.loadingStop();
+        });
+      } catch (e) {
+        console.warn('[CrazyGames SDK] Init error:', e);
+      }
+    } else {
+      console.log('[Azlay Fridge Run] Started in local file:// mode.');
+    }
   }
 
-  window.addEventListener('DOMContentLoaded', init);
+  // Ensure init runs immediately even if DOMContentLoaded already fired
+  if (document.readyState === 'loading') {
+    window.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
 
 })();

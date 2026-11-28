@@ -12,8 +12,9 @@
   <!-- CrazyGames SDK v3 -->
   <script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script>
   
-  <!-- Matter.js Physics Engine -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+  <!-- Matter.js Physics Engine (Local offline copy with CDN fallback) -->
+  <script src="matter.min.js"></script>
+  <script>if (typeof Matter === 'undefined') document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"><\/script>');</script>
 
   <link rel="stylesheet" href="style.css">
 </head>
