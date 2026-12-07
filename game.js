@@ -419,10 +419,12 @@
     rightWheel: null,
     leftSpring: null,
     rightSpring: null,
-    food: [], // Array of { body, type: 'egg'|'milk'|'jam', intact: true }
+    food: [], // Array of { body, type: 'egg'|'milk'|'jam', intact: true, attached: true, slotX, slotY }
     facing: 1,
     eyesTarget: null,
     isGrounded: false,
+    wheelsTouchingGround: false,
+    tippedSince: 0,
     jumpsLeft: 2,
     lastGroundedTime: 0,
     lastJumpTime: 0
@@ -467,37 +469,45 @@
   function createFridgePlayer(spawnX, spawnY, savedFoodStatus) {
     const fW = 46;
     const fH = 68;
-    const fridgeBody = Bodies.rectangle(spawnX, spawnY, fW, fH, {
-      chamfer: { radius: 8 },
-      density: 0.002,
-      friction: 0.1,
-      restitution: 0.04,
+    // Ensure wheels spawn cleanly just above counter surface (y=420) without initial interpenetration pop
+    const safeY = Math.min(spawnY, 364);
+
+    const fridgeBody = Bodies.rectangle(spawnX, safeY, fW, fH, {
+      chamfer: { radius: 4 },
+      density: 0.0022,
+      friction: 0.12,
+      frictionAir: 0.005,
+      restitution: 0.02,
       collisionFilter: { group: -1 },
       label: 'fridge'
     });
+    // Higher rotational inertia prevents erratic spinning or flipping easily
+    Body.setInertia(fridgeBody, fridgeBody.inertia * 3.5);
 
     const wheelR = 12;
     const legOffsetY = 42;
     const legOffsetX = 16;
 
-    const leftWheel = Bodies.circle(spawnX - legOffsetX, spawnY + legOffsetY, wheelR, {
+    const leftWheel = Bodies.circle(spawnX - legOffsetX, safeY + legOffsetY, wheelR, {
       friction: 0.95,
-      restitution: 0.1,
+      frictionAir: 0.005,
+      restitution: 0.05,
       density: 0.003,
       collisionFilter: { group: -1 },
       label: 'fridge_wheel'
     });
 
-    const rightWheel = Bodies.circle(spawnX + legOffsetX, spawnY + legOffsetY, wheelR, {
+    const rightWheel = Bodies.circle(spawnX + legOffsetX, safeY + legOffsetY, wheelR, {
       friction: 0.95,
-      restitution: 0.1,
+      frictionAir: 0.005,
+      restitution: 0.05,
       density: 0.003,
       collisionFilter: { group: -1 },
       label: 'fridge_wheel'
     });
 
-    const springStiffness = 0.65;
-    const springDamping = 0.18;
+    const springStiffness = 0.72;
+    const springDamping = 0.22;
 
     const leftSpring = Constraint.create({
       bodyA: fridgeBody,
@@ -521,8 +531,8 @@
       bodyA: fridgeBody,
       pointA: { x: 0, y: 0 },
       bodyB: leftWheel,
-      stiffness: 0.35,
-      damping: 0.15,
+      stiffness: 0.55,
+      damping: 0.2,
       length: 44
     });
 
@@ -530,76 +540,64 @@
       bodyA: fridgeBody,
       pointA: { x: 0, y: 0 },
       bodyB: rightWheel,
-      stiffness: 0.35,
-      damping: 0.15,
+      stiffness: 0.55,
+      damping: 0.2,
       length: 44
     });
 
-    // Food stack
+    // Food stack with clean non-overlapping local roof slots
     const foodItems = [];
-    const roofY = spawnY - fH / 2 - 10;
+    const eggSlot = { x: -11, y: -41 };
+    const milkSlot = { x: 11, y: -45 };
+    const jamSlot = { x: -11, y: -55 };
 
     const eggIntact = savedFoodStatus ? savedFoodStatus[0] : true;
     const milkIntact = savedFoodStatus ? savedFoodStatus[1] : true;
     const jamIntact = savedFoodStatus ? savedFoodStatus[2] : true;
 
     if (eggIntact) {
-      const eggBody = Bodies.rectangle(spawnX - 12, roofY, 22, 14, {
-        friction: 0.8,
+      const eggBody = Bodies.rectangle(spawnX + eggSlot.x, safeY + eggSlot.y, 22, 14, {
+        friction: 0.9,
+        frictionAir: 0.02,
         density: 0.0008,
-        restitution: 0.1,
+        restitution: 0.05,
         label: 'food_egg'
       });
-      foodItems.push({ body: eggBody, type: 'egg', intact: true });
+      foodItems.push({ body: eggBody, type: 'egg', intact: true, attached: true, slotX: eggSlot.x, slotY: eggSlot.y });
     } else {
-      foodItems.push({ body: null, type: 'egg', intact: false });
+      foodItems.push({ body: null, type: 'egg', intact: false, attached: false, slotX: eggSlot.x, slotY: eggSlot.y });
     }
 
     if (milkIntact) {
-      const milkBody = Bodies.rectangle(spawnX + 7, roofY, 15, 24, {
-        friction: 0.8,
+      const milkBody = Bodies.rectangle(spawnX + milkSlot.x, safeY + milkSlot.y, 14, 22, {
+        friction: 0.9,
+        frictionAir: 0.02,
         density: 0.0009,
-        restitution: 0.1,
+        restitution: 0.05,
         label: 'food_milk'
       });
-      foodItems.push({ body: milkBody, type: 'milk', intact: true });
+      foodItems.push({ body: milkBody, type: 'milk', intact: true, attached: true, slotX: milkSlot.x, slotY: milkSlot.y });
     } else {
-      foodItems.push({ body: null, type: 'milk', intact: false });
+      foodItems.push({ body: null, type: 'milk', intact: false, attached: false, slotX: milkSlot.x, slotY: milkSlot.y });
     }
 
     if (jamIntact) {
-      const jamBody = Bodies.rectangle(spawnX - 3, roofY - 18, 16, 16, {
-        friction: 0.8,
+      const jamBody = Bodies.rectangle(spawnX + jamSlot.x, safeY + jamSlot.y, 15, 14, {
+        friction: 0.9,
+        frictionAir: 0.02,
         density: 0.0009,
-        restitution: 0.1,
+        restitution: 0.05,
         label: 'food_jam'
       });
-      foodItems.push({ body: jamBody, type: 'jam', intact: true });
+      foodItems.push({ body: jamBody, type: 'jam', intact: true, attached: true, slotX: jamSlot.x, slotY: jamSlot.y });
     } else {
-      foodItems.push({ body: null, type: 'jam', intact: false });
+      foodItems.push({ body: null, type: 'jam', intact: false, attached: false, slotX: jamSlot.x, slotY: jamSlot.y });
     }
 
     const bodiesToAdd = [fridgeBody, leftWheel, rightWheel, leftSpring, rightSpring, crossLeft, crossRight];
     foodItems.forEach(item => {
       if (item.body) bodiesToAdd.push(item.body);
     });
-
-    // If EGG MAGNET is active, add magnetic constraints
-    if (eggMagnetActive) {
-      foodItems.forEach(item => {
-        if (item.body) {
-          const magnetConstraint = Constraint.create({
-            bodyA: fridgeBody,
-            pointA: { x: item.body.position.x - spawnX, y: -fH / 2 },
-            bodyB: item.body,
-            stiffness: 0.95,
-            damping: 0.2,
-            length: 8
-          });
-          bodiesToAdd.push(magnetConstraint);
-        }
-      });
-    }
 
     World.add(world, bodiesToAdd);
 
@@ -612,6 +610,8 @@
     player.facing = 1;
     player.eyesTarget = null;
     player.isGrounded = false;
+    player.wheelsTouchingGround = false;
+    player.tippedSince = 0;
     player.jumpsLeft = 2;
     player.lastGroundedTime = performance.now();
     player.lastJumpTime = 0;
@@ -648,10 +648,18 @@
     }
 
     // 0.45s rapid restart - if checkpoint reached, respawn there!
+    const deathToken = activeLevelToken;
     setTimeout(() => {
-      loadLevel(currentLevel, !!activeCheckpoint);
       isRestarting = false;
+      if (deathToken === activeLevelToken && gameState === 'DEAD') {
+        loadLevel(currentLevel, !!activeCheckpoint);
+      }
     }, 450);
+  }
+
+  function removeLevelBody(body) {
+    World.remove(world, body);
+    levelObjects = levelObjects.filter(o => o.body !== body);
   }
 
   // --- 15 HANDCRAFTED EXTENDED LEVELS (2-3 SEQUENTIAL PUZZLES & CHECKPOINTS) ---
@@ -661,31 +669,31 @@
       id: 1,
       title: "The Fake Bridge",
       width: 960,
-      spawn: { x: 100, y: 380 },
-      exit: { x: 800, y: 390 },
+      spawn: { x: 100, y: 364 },
+      exit: { x: 820, y: 390 },
       checkpoint: null,
       build: () => {
-        createCounter(0, 420, 240, 160);
-        const bridge = createPlank(360, 420, 180, 22, { isStatic: true });
-        createCounter(680, 420, 320, 160);
+        createCounter(0, 420, 280, 160);
+        const bridge = createPlank(405, 420, 190, 22, { isStatic: true });
+        createCounter(530, 420, 430, 160);
 
         let bridgeTriggered = false;
+        let bridgeRemoved = false;
         levelTraps.push({
           type: 'proximity',
           update: () => {
-            if (player.body.position.x > 240 && !bridgeTriggered) {
+            if (player.body.position.x > 250 && !bridgeTriggered) {
               bridgeTriggered = true;
               sfx.playSnap();
               player.eyesTarget = { x: bridge.position.x, y: bridge.position.y };
-              let slideSpeed = 8;
-              const slideInterval = setInterval(() => {
-                if (bridge.position.x > 180) {
-                  Body.setPosition(bridge, { x: bridge.position.x - slideSpeed, y: bridge.position.y });
-                } else {
-                  clearInterval(slideInterval);
-                  World.remove(world, bridge);
-                }
-              }, 16);
+            }
+            if (bridgeTriggered && !bridgeRemoved) {
+              if (bridge.position.x > 200) {
+                Body.setPosition(bridge, { x: bridge.position.x - 11, y: bridge.position.y });
+              } else {
+                bridgeRemoved = true;
+                removeLevelBody(bridge);
+              }
             }
           }
         });
@@ -697,30 +705,42 @@
       id: 2,
       title: "Mind Your Head",
       width: 960,
-      spawn: { x: 100, y: 380 },
+      spawn: { x: 100, y: 364 },
       exit: { x: 820, y: 390 },
       checkpoint: null,
       build: () => {
         createCounter(0, 420, 960, 160);
-        const cupboard = createCupboard(460, 180, 160, 120);
+        const cupboard = createCupboard(460, 180, 170, 120);
 
         let cupboardTriggered = false;
+        let cupboardPhase = 'idle'; // 'idle' -> 'down' -> 'wait' -> 'up'
+        let phaseTimer = 0;
+
         levelTraps.push({
           type: 'proximity',
           update: () => {
-            if (player.body.position.x > 330 && !cupboardTriggered) {
+            if (player.body.position.x > 335 && !cupboardTriggered) {
               cupboardTriggered = true;
+              cupboardPhase = 'down';
               sfx.playSnap();
               player.eyesTarget = { x: cupboard.position.x, y: cupboard.position.y };
-              let drop = 0;
-              const dropInterval = setInterval(() => {
-                if (drop < 80) {
-                  Body.setPosition(cupboard, { x: cupboard.position.x, y: cupboard.position.y + 10 });
-                  drop += 10;
-                } else {
-                  clearInterval(dropInterval);
-                }
-              }, 16);
+            }
+            if (cupboardPhase === 'down') {
+              if (cupboard.position.y < 268) {
+                Body.setPosition(cupboard, { x: cupboard.position.x, y: cupboard.position.y + 13 });
+              } else {
+                cupboardPhase = 'wait';
+                phaseTimer = 0;
+              }
+            } else if (cupboardPhase === 'wait') {
+              phaseTimer++;
+              if (phaseTimer > 45) cupboardPhase = 'up';
+            } else if (cupboardPhase === 'up') {
+              if (cupboard.position.y > 180) {
+                Body.setPosition(cupboard, { x: cupboard.position.x, y: cupboard.position.y - 4 });
+              } else {
+                cupboardPhase = 'done';
+              }
             }
           }
         });
@@ -731,30 +751,29 @@
     {
       id: 3,
       title: "Runaway Exit",
-      width: 960,
-      spawn: { x: 100, y: 380 },
-      exit: { x: 580, y: 390 },
+      width: 1080,
+      spawn: { x: 100, y: 364 },
+      exit: { x: 520, y: 390 },
       checkpoint: null,
       build: () => {
-        createCounter(0, 420, 960, 160);
+        createCounter(0, 420, 620, 160);
+        // Sneaky sink trap where the exit runs to!
+        createSink(620, 440, 160, 150);
+        createCounter(780, 420, 300, 160);
 
         let exitRunTriggered = false;
+        let exitMovedDist = 0;
         levelTraps.push({
           type: 'proximity',
           update: () => {
-            if (player.body.position.x > 450 && !exitRunTriggered) {
+            if (player.body.position.x > 410 && !exitRunTriggered) {
               exitRunTriggered = true;
               sfx.playBoing();
               player.eyesTarget = { x: exitZone.x, y: exitZone.y };
-              let moves = 0;
-              const moveInterval = setInterval(() => {
-                if (moves < 220) {
-                  exitZone.x += 12;
-                  moves += 12;
-                } else {
-                  clearInterval(moveInterval);
-                }
-              }, 16);
+            }
+            if (exitRunTriggered && exitMovedDist < 380) {
+              exitZone.x += 14;
+              exitMovedDist += 14;
             }
           }
         });
@@ -766,34 +785,32 @@
       id: 4,
       title: "Toaster Rocket",
       width: 1200,
-      spawn: { x: 80, y: 380 },
+      spawn: { x: 80, y: 364 },
       exit: { x: 1080, y: 390 },
       checkpoint: null,
       build: () => {
         createCounter(0, 420, 320, 160);
-        createSink(320, 430, 220, 150);
-        // Middle counter shelf
-        createCounter(540, 420, 280, 160);
-        // Small gap to exit counter
-        createSink(820, 430, 140, 150);
-        createCounter(960, 420, 240, 160);
+        createSink(320, 430, 210, 150);
+        createCounter(530, 420, 290, 160);
+        createSink(820, 430, 160, 150);
+        createCounter(980, 420, 220, 160);
 
-        decorItems.push({ type: 'toaster', x: 740, y: 375 });
+        decorItems.push({ type: 'toaster', x: 760, y: 375 });
 
         let toastTriggered = false;
         levelTraps.push({
           type: 'toaster_shot',
           update: () => {
-            if (player.body.position.x > 420 && !toastTriggered) {
+            if (player.body.position.x > 460 && !toastTriggered) {
               toastTriggered = true;
               sfx.playSnap();
-              const toast = Bodies.rectangle(740, 360, 36, 32, {
+              const toast = Bodies.rectangle(760, 360, 36, 32, {
                 friction: 0.1,
                 density: 0.01,
                 label: 'hazard_toast'
               });
               World.add(world, toast);
-              Body.setVelocity(toast, { x: -14, y: -2 });
+              Body.setVelocity(toast, { x: -16.5, y: -2.2 });
               player.eyesTarget = { x: toast.position.x, y: toast.position.y };
 
               levelObjects.push({
@@ -823,16 +840,16 @@
       id: 5,
       title: "Slippery Seesaw",
       width: 1350,
-      spawn: { x: 100, y: 380 },
+      spawn: { x: 100, y: 364 },
       exit: { x: 1220, y: 390 },
-      checkpoint: { x: 680, y: 390 },
+      checkpoint: { x: 680, y: 364 },
       build: () => {
         createCounter(0, 420, 220, 160);
         createSink(220, 440, 340, 150);
 
-        // Seesaw cutting board 1
-        const seesaw = Bodies.rectangle(370, 415, 260, 20, { friction: 0.2, density: 0.005, label: 'cutting_board' });
-        const pivot = Constraint.create({ pointA: { x: 370, y: 415 }, bodyB: seesaw, stiffness: 1, length: 0 });
+        // Seesaw cutting board 1 (slicker!)
+        const seesaw = Bodies.rectangle(380, 415, 250, 20, { friction: 0.14, density: 0.004, label: 'cutting_board' });
+        const pivot = Constraint.create({ pointA: { x: 380, y: 415 }, bodyB: seesaw, stiffness: 1, length: 0 });
         World.add(world, [seesaw, pivot]);
 
         levelObjects.push({
@@ -844,8 +861,8 @@
             c.fillStyle = '#C68B59';
             c.strokeStyle = '#2B2118';
             c.lineWidth = 2.5;
-            c.fillRect(-130, -10, 260, 20);
-            c.strokeRect(-130, -10, 260, 20);
+            c.fillRect(-125, -10, 250, 20);
+            c.strokeRect(-125, -10, 250, 20);
             c.restore();
           }
         });
@@ -853,12 +870,12 @@
         // Checkpoint Island Counter
         createCounter(560, 420, 240, 160);
 
-        // Second sink with two stepping planks
-        createSink(800, 440, 280, 150);
-        createPlank(940, 420, 120, 20, { isStatic: true });
+        // Second sink with narrower stepping plank
+        createSink(800, 440, 300, 150);
+        createPlank(950, 420, 90, 20, { isStatic: true });
 
         // Final exit counter
-        createCounter(1080, 420, 270, 160);
+        createCounter(1100, 420, 250, 160);
       }
     },
 
@@ -867,17 +884,15 @@
       id: 6,
       title: "The Heavy Seasoning",
       width: 1400,
-      spawn: { x: 100, y: 380 },
+      spawn: { x: 100, y: 364 },
       exit: { x: 1260, y: 390 },
-      checkpoint: { x: 720, y: 390 },
+      checkpoint: { x: 720, y: 364 },
       build: () => {
         createCounter(0, 420, 600, 160);
         createSink(600, 440, 120, 150);
         createCounter(720, 420, 680, 160);
 
-        // Overhead dropping pepper mill 1
         const shaker1 = Bodies.rectangle(440, 160, 45, 90, { isStatic: true, label: 'shaker' });
-        // Overhead dropping giant salt shaker 2 near exit
         const shaker2 = Bodies.rectangle(1100, 140, 50, 100, { isStatic: true, label: 'shaker' });
         World.add(world, [shaker1, shaker2]);
 
@@ -905,17 +920,17 @@
         levelTraps.push({
           type: 'seasoning_traps',
           update: () => {
-            if (player.body.position.x > 340 && !s1Triggered) {
+            if (player.body.position.x > 365 && !s1Triggered) {
               s1Triggered = true;
               sfx.playSnap();
               Body.setStatic(shaker1, false);
-              Body.setVelocity(shaker1, { x: 0, y: 14 });
+              Body.setVelocity(shaker1, { x: 0, y: 18 });
             }
-            if (player.body.position.x > 990 && !s2Triggered) {
+            if (player.body.position.x > 1020 && !s2Triggered) {
               s2Triggered = true;
               sfx.playSnap();
               Body.setStatic(shaker2, false);
-              Body.setVelocity(shaker2, { x: 0, y: 15 });
+              Body.setVelocity(shaker2, { x: 0, y: 18 });
             }
           }
         });
@@ -927,28 +942,30 @@
       id: 7,
       title: "Retro Fan Gust",
       width: 1450,
-      spawn: { x: 100, y: 380 },
+      spawn: { x: 100, y: 364 },
       exit: { x: 1320, y: 390 },
-      checkpoint: { x: 740, y: 390 },
+      checkpoint: { x: 740, y: 364 },
       build: () => {
-        createCounter(0, 420, 650, 160);
-        createSink(650, 440, 90, 150);
-        createCounter(740, 420, 710, 160);
+        createCounter(0, 420, 360, 160);
+        createSink(360, 440, 140, 150);
+        createCounter(500, 420, 450, 160);
+        createSink(950, 440, 150, 150);
+        createCounter(1100, 420, 350, 160);
 
-        decorItems.push({ type: 'fan', x: 600, y: 370 });
-        decorItems.push({ type: 'fan', x: 1250, y: 370 });
+        decorItems.push({ type: 'fan', x: 640, y: 370 });
+        decorItems.push({ type: 'fan', x: 1260, y: 370 });
 
         levelTraps.push({
           type: 'wind',
           update: () => {
-            if ((player.body.position.x > 260 && player.body.position.x < 580) ||
-                (player.body.position.x > 880 && player.body.position.x < 1220)) {
-              Body.applyForce(player.body, player.body.position, { x: -0.005, y: -0.0004 });
-              if (Math.random() < 0.4) {
+            if ((player.body.position.x > 250 && player.body.position.x < 620) ||
+                (player.body.position.x > 820 && player.body.position.x < 1230)) {
+              Body.applyForce(player.body, player.body.position, { x: -0.0068, y: -0.0004 });
+              if (Math.random() < 0.45) {
                 particles.push({
                   x: player.body.position.x + 120,
                   y: 360 + (Math.random() - 0.5) * 80,
-                  vx: -12 - Math.random() * 4,
+                  vx: -13 - Math.random() * 4,
                   vy: (Math.random() - 0.5) * 2,
                   r: Math.random() * 3 + 2,
                   color: 'rgba(255,255,255,0.7)',
@@ -967,19 +984,36 @@
       id: 8,
       title: "The Decoy Door",
       width: 1450,
-      spawn: { x: 100, y: 380 },
+      spawn: { x: 100, y: 364 },
       exit: { x: 500, y: 390 }, // Decoy exit at 500
-      checkpoint: { x: 780, y: 390 },
+      checkpoint: { x: 780, y: 364 },
       build: () => {
         createCounter(0, 420, 360, 160);
         const trapdoor = createPlank(500, 420, 180, 20, { isStatic: true });
-        createCounter(680, 420, 770, 160);
+        createCounter(620, 420, 830, 160);
+
+        const shaker = Bodies.rectangle(1140, 140, 48, 96, { isStatic: true, label: 'shaker' });
+        World.add(world, shaker);
+        levelObjects.push({
+          body: shaker,
+          render: (c) => {
+            c.save();
+            c.translate(shaker.position.x, shaker.position.y);
+            c.fillStyle = '#8C5833';
+            c.strokeStyle = '#2B2118';
+            c.lineWidth = 2.5;
+            c.fillRect(-24, -48, 48, 96);
+            c.strokeRect(-24, -48, 48, 96);
+            c.restore();
+          }
+        });
 
         let decoyTriggered = false;
+        let shakerTriggered = false;
         levelTraps.push({
           type: 'decoy_door',
           update: () => {
-            if (player.body.position.x > 420 && !decoyTriggered) {
+            if (player.body.position.x > 395 && !decoyTriggered) {
               decoyTriggered = true;
               sfx.playSnap();
               showComicBubble(
@@ -987,9 +1021,15 @@
                 360 * (canvas.clientHeight / V_HEIGHT),
                 "NOPE!"
               );
-              World.remove(world, trapdoor);
+              removeLevelBody(trapdoor);
               exitZone.x = 1320;
               exitZone.y = 390;
+            }
+            if (player.body.position.x > 1060 && !shakerTriggered) {
+              shakerTriggered = true;
+              sfx.playSnap();
+              Body.setStatic(shaker, false);
+              Body.setVelocity(shaker, { x: 0, y: 17 });
             }
           }
         });
@@ -1001,14 +1041,14 @@
       id: 9,
       title: "The Whisker Gauntlet",
       width: 1500,
-      spawn: { x: 100, y: 380 },
+      spawn: { x: 100, y: 364 },
       exit: { x: 1360, y: 390 },
-      checkpoint: { x: 780, y: 390 },
+      checkpoint: { x: 780, y: 364 },
       build: () => {
         createCounter(0, 420, 1500, 160);
 
-        const whisk1 = Bodies.rectangle(480, 260, 18, 90, { isStatic: true, label: 'hazard_whisk' });
-        const whisk2 = Bodies.rectangle(1100, 250, 18, 100, { isStatic: true, label: 'hazard_whisk' });
+        const whisk1 = Bodies.rectangle(480, 285, 18, 100, { isStatic: true, label: 'hazard_whisk' });
+        const whisk2 = Bodies.rectangle(1100, 280, 18, 110, { isStatic: true, label: 'hazard_whisk' });
         World.add(world, [whisk1, whisk2]);
 
         let angle1 = 0;
@@ -1016,30 +1056,32 @@
         levelObjects.push({
           body: whisk1,
           render: (c) => {
+            angle1 += 0.1;
+            Body.setAngle(whisk1, angle1);
             c.save();
-            c.translate(480, 260);
-            angle1 += 0.12;
+            c.translate(480, 285);
             c.rotate(angle1);
             c.fillStyle = '#A0A0A0';
             c.strokeStyle = '#2B2118';
             c.lineWidth = 2.5;
-            c.fillRect(-9, -45, 18, 90);
-            c.strokeRect(-9, -45, 18, 90);
+            c.fillRect(-9, -50, 18, 100);
+            c.strokeRect(-9, -50, 18, 100);
             c.restore();
           }
         });
         levelObjects.push({
           body: whisk2,
           render: (c) => {
+            angle2 -= 0.12;
+            Body.setAngle(whisk2, angle2);
             c.save();
-            c.translate(1100, 250);
-            angle2 -= 0.14;
+            c.translate(1100, 280);
             c.rotate(angle2);
             c.fillStyle = '#A0A0A0';
             c.strokeStyle = '#2B2118';
             c.lineWidth = 2.5;
-            c.fillRect(-9, -50, 18, 100);
-            c.strokeRect(-9, -50, 18, 100);
+            c.fillRect(-9, -55, 18, 110);
+            c.strokeRect(-9, -55, 18, 110);
             c.restore();
           }
         });
@@ -1051,36 +1093,42 @@
       id: 10,
       title: "Vanishing Steps",
       width: 1500,
-      spawn: { x: 80, y: 380 },
+      spawn: { x: 80, y: 364 },
       exit: { x: 1380, y: 390 },
-      checkpoint: { x: 780, y: 390 },
+      checkpoint: { x: 780, y: 364 },
       build: () => {
         createCounter(0, 420, 220, 160);
         createSink(220, 440, 360, 150);
-        createPlank(300, 420, 100, 20, { isStatic: true });
-        const fakeBoard1 = createPlank(460, 420, 100, 20, { isStatic: true });
+        createPlank(300, 420, 95, 20, { isStatic: true });
+        const fakeBoard1 = createPlank(460, 420, 95, 20, { isStatic: true });
 
         createCounter(580, 420, 300, 160);
         createSink(880, 440, 320, 150);
-        createPlank(960, 420, 100, 20, { isStatic: true });
-        const fakeBoard2 = createPlank(1100, 420, 100, 20, { isStatic: true });
+        createPlank(960, 420, 95, 20, { isStatic: true });
+        const fakeBoard2 = createPlank(1100, 420, 95, 20, { isStatic: true });
 
         createCounter(1200, 420, 300, 160);
 
-        let v1 = false;
-        let v2 = false;
+        let v1Timer = -1;
+        let v2Timer = -1;
         levelTraps.push({
           type: 'vanish_series',
           update: () => {
-            if (player.body.position.x > 410 && !v1) {
-              v1 = true;
+            if (player.body.position.x > 400 && v1Timer === -1) {
+              v1Timer = 0;
               sfx.playSnap();
-              setTimeout(() => { World.remove(world, fakeBoard1); }, 130);
             }
-            if (player.body.position.x > 1050 && !v2) {
-              v2 = true;
+            if (v1Timer >= 0 && v1Timer < 5) {
+              v1Timer++;
+              if (v1Timer === 5) removeLevelBody(fakeBoard1);
+            }
+            if (player.body.position.x > 1040 && v2Timer === -1) {
+              v2Timer = 0;
               sfx.playSnap();
-              setTimeout(() => { World.remove(world, fakeBoard2); }, 130);
+            }
+            if (v2Timer >= 0 && v2Timer < 5) {
+              v2Timer++;
+              if (v2Timer === 5) removeLevelBody(fakeBoard2);
             }
           }
         });
@@ -1092,18 +1140,16 @@
       id: 11,
       title: "Rolling Pin Valley",
       width: 1600,
-      spawn: { x: 100, y: 380 },
+      spawn: { x: 100, y: 364 },
       exit: { x: 1460, y: 390 },
-      checkpoint: { x: 820, y: 390 },
+      checkpoint: { x: 820, y: 364 },
       build: () => {
         createCounter(0, 420, 720, 160);
-        createSink(720, 440, 100, 150);
-        createCounter(820, 420, 780, 160);
+        createSink(720, 440, 120, 150);
+        createCounter(840, 420, 760, 160);
 
-        // Ramp 1
         const ramp1 = Bodies.rectangle(550, 200, 220, 16, { isStatic: true, angle: -0.3 });
         const rollingPin1 = Bodies.circle(620, 140, 22, { isStatic: true, density: 0.01, friction: 0.05, label: 'hazard_pin' });
-        // Ramp 2
         const ramp2 = Bodies.rectangle(1250, 200, 240, 16, { isStatic: true, angle: -0.32 });
         const rollingPin2 = Bodies.circle(1330, 130, 24, { isStatic: true, density: 0.01, friction: 0.05, label: 'hazard_pin' });
 
@@ -1133,17 +1179,17 @@
         levelTraps.push({
           type: 'pins',
           update: () => {
-            if (player.body.position.x > 320 && !p1) {
+            if (player.body.position.x > 330 && !p1) {
               p1 = true;
               sfx.playSnap();
               Body.setStatic(rollingPin1, false);
-              Body.setVelocity(rollingPin1, { x: -8, y: 2 });
+              Body.setVelocity(rollingPin1, { x: -10.5, y: 2 });
             }
-            if (player.body.position.x > 1020 && !p2) {
+            if (player.body.position.x > 1030 && !p2) {
               p2 = true;
               sfx.playSnap();
               Body.setStatic(rollingPin2, false);
-              Body.setVelocity(rollingPin2, { x: -9, y: 2 });
+              Body.setVelocity(rollingPin2, { x: -11.0, y: 2 });
             }
           }
         });
@@ -1155,24 +1201,25 @@
       id: 12,
       title: "Jammy Cavern",
       width: 1600,
-      spawn: { x: 100, y: 380 },
+      spawn: { x: 100, y: 364 },
       exit: { x: 1480, y: 390 },
-      checkpoint: { x: 840, y: 390 },
+      checkpoint: { x: 840, y: 364 },
       build: () => {
-        createCounter(0, 420, 1600, 160);
-        // Low ceiling 1
-        createPlank(450, 280, 360, 24, { isStatic: true });
-        decorItems.push({ type: 'jam_splatter', x: 450, y: 295 });
-        // Low ceiling 2
-        createPlank(1200, 270, 360, 24, { isStatic: true });
-        decorItems.push({ type: 'jam_splatter', x: 1200, y: 285 });
+        createCounter(0, 420, 680, 160);
+        createSink(680, 440, 140, 150);
+        createCounter(820, 420, 780, 160);
+
+        createPlank(440, 290, 360, 24, { isStatic: true });
+        decorItems.push({ type: 'jam_splatter', x: 440, y: 305 });
+        createPlank(1200, 282, 360, 24, { isStatic: true });
+        decorItems.push({ type: 'jam_splatter', x: 1200, y: 297 });
 
         levelTraps.push({
           type: 'jam_drag',
           update: () => {
             const p = player.body.position;
-            if ((p.y < 320 && p.x > 270 && p.x < 630) || (p.y < 310 && p.x > 1020 && p.x < 1380)) {
-              Body.setVelocity(player.body, { x: player.body.velocity.x * 0.5, y: 2 });
+            if ((p.y < 325 && p.x > 260 && p.x < 620) || (p.y < 318 && p.x > 1020 && p.x < 1380)) {
+              Body.setVelocity(player.body, { x: player.body.velocity.x * 0.4, y: 2.5 });
             }
           }
         });
@@ -1184,13 +1231,26 @@
       id: 13,
       title: "The Inverted Switch",
       width: 1650,
-      spawn: { x: 100, y: 380 },
+      spawn: { x: 100, y: 364 },
       exit: { x: 1520, y: 390 },
-      checkpoint: { x: 880, y: 390 },
+      checkpoint: { x: 880, y: 364 },
       build: () => {
         createCounter(0, 420, 1650, 160);
-        const gate = Bodies.rectangle(1380, 220, 26, 180, { isStatic: true });
+        const gate = Bodies.rectangle(1380, 200, 26, 180, { isStatic: true, label: 'gate' });
         World.add(world, gate);
+        levelObjects.push({
+          body: gate,
+          render: (c) => {
+            c.save();
+            c.translate(gate.position.x, gate.position.y);
+            c.fillStyle = '#8C5833';
+            c.strokeStyle = '#2B2118';
+            c.lineWidth = 2.5;
+            c.fillRect(-13, -90, 26, 180);
+            c.strokeRect(-13, -90, 26, 180);
+            c.restore();
+          }
+        });
 
         decorItems.push({ type: 'red_button', x: 520, y: 410 });
         decorItems.push({ type: 'red_button', x: 1180, y: 410 });
@@ -1200,7 +1260,7 @@
           type: 'button_troll',
           update: () => {
             if ((Math.abs(player.body.position.x - 520) < 30 || Math.abs(player.body.position.x - 1180) < 30) &&
-                player.body.position.y > 360 && !switchTriggered) {
+                player.body.position.y > 350 && !switchTriggered) {
               switchTriggered = true;
               sfx.playSnap();
               showComicBubble(
@@ -1208,7 +1268,7 @@
                 350 * (canvas.clientHeight / V_HEIGHT),
                 "DOOR CLOSED!"
               );
-              Body.setPosition(gate, { x: 1380, y: 340 });
+              Body.setPosition(gate, { x: 1380, y: 330 });
             }
           }
         });
@@ -1220,24 +1280,24 @@
       id: 14,
       title: "The Double Troll",
       width: 1650,
-      spawn: { x: 100, y: 380 },
+      spawn: { x: 100, y: 364 },
       exit: { x: 1520, y: 390 },
-      checkpoint: { x: 850, y: 390 },
+      checkpoint: { x: 850, y: 364 },
       build: () => {
-        createCounter(0, 420, 240, 160);
-        createPlank(360, 420, 180, 22, { isStatic: true });
-        createCounter(680, 420, 970, 160);
+        createCounter(0, 420, 280, 160);
+        createPlank(405, 420, 190, 22, { isStatic: true });
+        createCounter(530, 420, 1120, 160);
 
-        const swatCeiling = createCupboard(360, 180, 180, 100);
+        const swatCeiling = createCupboard(405, 180, 190, 100);
 
         let airSwatTriggered = false;
         levelTraps.push({
           type: 'air_swat',
           update: () => {
-            if (player.body.position.x > 260 && player.body.position.x < 480 && player.body.position.y < 330 && !airSwatTriggered) {
+            if (player.body.position.x > 290 && player.body.position.x < 510 && player.body.position.y < 335 && !airSwatTriggered) {
               airSwatTriggered = true;
               sfx.playSnap();
-              Body.setPosition(swatCeiling, { x: swatCeiling.position.x, y: swatCeiling.position.y + 70 });
+              Body.setPosition(swatCeiling, { x: swatCeiling.position.x, y: swatCeiling.position.y + 80 });
             }
           }
         });
@@ -1249,17 +1309,31 @@
       id: 15,
       title: "The Kitchen Gauntlet",
       width: 1850,
-      spawn: { x: 80, y: 380 },
+      spawn: { x: 80, y: 364 },
       exit: { x: 1720, y: 390 },
-      checkpoint: { x: 920, y: 390 },
+      checkpoint: { x: 920, y: 364 },
       build: () => {
         createCounter(0, 420, 240, 160);
         createSink(240, 440, 260, 150);
 
         // Seesaw 1
-        const seesaw = Bodies.rectangle(370, 415, 200, 20, { friction: 0.2, label: 'cutting_board' });
+        const seesaw = Bodies.rectangle(370, 415, 200, 20, { friction: 0.4, label: 'cutting_board' });
         const pivot = Constraint.create({ pointA: { x: 370, y: 415 }, bodyB: seesaw, stiffness: 1, length: 0 });
         World.add(world, [seesaw, pivot]);
+        levelObjects.push({
+          body: seesaw,
+          render: (c) => {
+            c.save();
+            c.translate(seesaw.position.x, seesaw.position.y);
+            c.rotate(seesaw.angle);
+            c.fillStyle = '#C68B59';
+            c.strokeStyle = '#2B2118';
+            c.lineWidth = 2.5;
+            c.fillRect(-100, -10, 200, 20);
+            c.strokeRect(-100, -10, 200, 20);
+            c.restore();
+          }
+        });
 
         // Middle Checkpoint Island
         createCounter(500, 420, 520, 160);
@@ -1268,6 +1342,20 @@
         const ramp = Bodies.rectangle(820, 210, 200, 16, { isStatic: true, angle: -0.3 });
         const rollingPin = Bodies.circle(880, 150, 22, { isStatic: true, density: 0.01, label: 'hazard_pin' });
         World.add(world, [ramp, rollingPin]);
+        levelObjects.push({
+          body: ramp,
+          render: (c) => {
+            c.save();
+            c.translate(ramp.position.x, ramp.position.y);
+            c.rotate(ramp.angle);
+            c.fillStyle = '#DFC09E';
+            c.strokeStyle = '#2B2118';
+            c.lineWidth = 2.5;
+            c.fillRect(-100, -8, 200, 16);
+            c.strokeRect(-100, -8, 200, 16);
+            c.restore();
+          }
+        });
         levelObjects.push({
           body: rollingPin,
           render: (c) => {
@@ -1309,6 +1397,22 @@
               const toast = Bodies.rectangle(1500, 360, 36, 32, { label: 'hazard_toast' });
               World.add(world, toast);
               Body.setVelocity(toast, { x: -14, y: -2 });
+              levelObjects.push({
+                body: toast,
+                render: (c) => {
+                  c.save();
+                  c.translate(toast.position.x, toast.position.y);
+                  c.rotate(toast.angle);
+                  c.fillStyle = '#C68B59';
+                  c.strokeStyle = '#2B2118';
+                  c.lineWidth = 2.5;
+                  c.fillRect(-18, -16, 36, 32);
+                  c.strokeRect(-18, -16, 36, 32);
+                  c.fillStyle = '#8C5833';
+                  c.fillRect(-12, -10, 24, 20);
+                  c.restore();
+                }
+              });
             }
             if (player.body.position.x > 1620 && !exitMoved) {
               exitMoved = true;
@@ -1392,14 +1496,19 @@
   }
 
   // --- LOAD LEVEL ---
+  let activeLevelToken = 0;
+
   function loadLevel(lvlNum, respawnAtCheckpoint = false) {
+    activeLevelToken++;
+    isRestarting = false;
+    comicBubble.classList.add('hidden');
     currentLevel = lvlNum;
     if (engine) {
       World.clear(world);
       Engine.clear(engine);
     }
 
-    engine = Engine.create({ gravity: { y: 1.25 } });
+    engine = Engine.create({ gravity: { y: 1.65 } });
     world = engine.world;
 
     levelObjects = [];
@@ -1410,6 +1519,11 @@
     const def = LEVEL_DEFINITIONS[lvlNum - 1];
     currentLevelWidth = def.width || 960;
     exitZone = { x: def.exit.x, y: def.exit.y, w: 60, h: 70 };
+
+    // Invisible left and right boundary walls so fridge cannot walk off-screen
+    const leftWall = Bodies.rectangle(-15, 250, 30, 600, { isStatic: true, friction: 0, label: 'wall' });
+    const rightWall = Bodies.rectangle(currentLevelWidth + 15, 250, 30, 600, { isStatic: true, friction: 0, label: 'wall' });
+    World.add(world, [leftWall, rightWall]);
 
     // Setup Checkpoint
     if (def.checkpoint) {
@@ -1441,25 +1555,72 @@
     document.getElementById('hud-magnet-badge').classList.toggle('hidden', !eggMagnetActive);
     document.getElementById('hud-checkpoint-badge').classList.toggle('hidden', !(checkpointObj && checkpointObj.reached));
 
+    // Track true wheel-to-ground contact each step
+    Events.on(engine, 'collisionActive', (e) => {
+      if (!player.leftWheel || !player.rightWheel) return;
+      for (let i = 0; i < e.pairs.length; i++) {
+        const pair = e.pairs[i];
+        const a = pair.bodyA;
+        const b = pair.bodyB;
+        const isWheelA = (a === player.leftWheel || a === player.rightWheel);
+        const isWheelB = (b === player.leftWheel || b === player.rightWheel);
+        if (isWheelA || isWheelB) {
+          const other = isWheelA ? b : a;
+          if (other !== player.body && !other.label.startsWith('food_') && other.label !== 'wall') {
+            player.wheelsTouchingGround = true;
+            break;
+          }
+        }
+      }
+    });
+
     // Collisions
     Events.on(engine, 'collisionStart', (e) => {
+      if (gameState !== 'PLAYING') return;
+
       e.pairs.forEach((pair) => {
-        const labels = [pair.bodyA.label, pair.bodyB.label];
+        const a = pair.bodyA;
+        const b = pair.bodyB;
+        const labels = [a.label, b.label];
 
         if (labels.some(l => l && l.startsWith('hazard_'))) {
           if (labels.includes('fridge') || labels.includes('fridge_wheel')) {
-            killPlayer('DOH!', pair.bodyA.position.x, pair.bodyA.position.y);
+            const haz = a.label.startsWith('hazard_') ? a : b;
+            killPlayer('DOH!', haz.position.x, haz.position.y);
+            return;
           }
         }
 
+        // Falling heavy shaker squashes fridge
+        if (labels.includes('shaker') && (labels.includes('fridge') || labels.includes('fridge_wheel'))) {
+          const shakerBody = a.label === 'shaker' ? a : b;
+          if (shakerBody.velocity.y > 4) {
+            killPlayer('SQUASHED!', shakerBody.position.x, shakerBody.position.y);
+            return;
+          }
+        }
+
+        // Food collision checks (ignore gentle rest on fridge roof or neighbor food)
         player.food.forEach(item => {
-          if (item.body && (pair.bodyA === item.body || pair.bodyB === item.body) && item.intact) {
-            const relVel = Vector.magnitude(Vector.sub(pair.bodyA.velocity, pair.bodyB.velocity));
-            if (relVel > 6.8) {
-              item.intact = false;
-              sfx.playSplat();
-              updateFoodTrackerHUD();
+          if (!item.body || !item.intact) return;
+          if (a !== item.body && b !== item.body) return;
+
+          const other = (a === item.body) ? b : a;
+          if (other === player.body || other === player.leftWheel || other === player.rightWheel) return;
+          if (other.label && other.label.startsWith('food_')) return;
+
+          const relVel = Vector.magnitude(Vector.sub(a.velocity, b.velocity));
+
+          // Direct hazard or fast trap hit knocks food off roof
+          if ((other.label && (other.label.startsWith('hazard_') || other.label === 'cupboard' || other.label === 'shaker')) || relVel > 5.5) {
+            if (!eggMagnetActive) {
+              item.attached = false;
             }
+            if (relVel > 9.8) {
+              loseFoodItem(item);
+            }
+          } else if (!item.attached && relVel > 4.2) {
+            loseFoodItem(item);
           }
         });
       });
@@ -1467,6 +1628,37 @@
 
     gameState = 'PLAYING';
     crazy.gameplayStart();
+  }
+
+  function loseFoodItem(item) {
+    if (!item || !item.intact) return;
+    item.intact = false;
+    item.attached = false;
+    sfx.playSplat();
+    updateFoodTrackerHUD();
+
+    if (item.body) {
+      const splatColor = item.type === 'jam' ? '#DE4B43' : (item.type === 'egg' ? '#F6C344' : '#FFFFFF');
+      for (let i = 0; i < 8; i++) {
+        particles.push({
+          x: item.body.position.x,
+          y: item.body.position.y,
+          vx: (Math.random() - 0.5) * 6,
+          vy: -Math.random() * 4 - 1,
+          r: Math.random() * 3.5 + 2.5,
+          color: splatColor,
+          life: 1.0,
+          decay: 0.045
+        });
+      }
+      World.remove(world, item.body);
+      item.body = null;
+    }
+
+    // Lose immediately if ALL food items have fallen or broken!
+    if (gameState === 'PLAYING' && player.food.every(f => !f.intact)) {
+      killPlayer('NO FOOD!', player.body.position.x, player.body.position.y - 25);
+    }
   }
 
   function updateFoodTrackerHUD() {
@@ -1484,12 +1676,44 @@
   }
 
   // --- VICTORY & LEVEL COMPLETION ---
-  function checkLevelComplete() {
+  function checkLevelComplete(now) {
     if (gameState !== 'PLAYING') return;
+
+    const fBody = player.body;
+    const fPos = fBody.position;
+
+    // Check if any detached or falling food fell into the sink/pit or far off the fridge
+    player.food.forEach(item => {
+      if (!item.intact || !item.body) return;
+      const dist = Vector.magnitude(Vector.sub(item.body.position, fPos));
+      if (item.body.position.y > 475 || (!item.attached && dist > 95 && item.body.position.y > fPos.y + 8)) {
+        loseFoodItem(item);
+      }
+    });
+
+    if (gameState !== 'PLAYING') return;
+
+    // Check if fridge fell completely into sink/abyss
+    if (fPos.y > 495) {
+      killPlayer('SPLASH!', fPos.x, 470);
+      return;
+    }
+
+    // Check if fridge tipped completely over on its side or upside down
+    if (Math.abs(fBody.angle) > 1.15) {
+      if (!player.tippedSince) {
+        player.tippedSince = now;
+      } else if ((now - player.tippedSince) > 220 || Math.abs(fBody.angle) > 1.4) {
+        killPlayer('TUMBLED!', fPos.x, fPos.y);
+        return;
+      }
+    } else {
+      player.tippedSince = 0;
+    }
 
     // Check Checkpoint reach
     if (checkpointObj && !checkpointObj.reached) {
-      if (player.body.position.x >= checkpointObj.x) {
+      if (fPos.x >= checkpointObj.x) {
         checkpointObj.reached = true;
         sfx.playCheckpoint();
         document.getElementById('hud-checkpoint-badge').classList.remove('hidden');
@@ -1500,7 +1724,6 @@
           foodIntact: player.food.map(f => f.intact)
         };
 
-        // Little celebratory star particles
         for (let i = 0; i < 8; i++) {
           particles.push({
             x: checkpointObj.x,
@@ -1516,21 +1739,20 @@
       }
     }
 
-    const fPos = player.body.position;
     if (Math.abs(fPos.x - exitZone.x) < 38 && Math.abs(fPos.y - exitZone.y) < 55) {
       gameState = 'WIN';
-      activeCheckpoint = null; // Clear checkpoint on stage clear
+      activeCheckpoint = null;
       sfx.playWin();
       crazy.happytime();
       crazy.gameplayStop();
 
-      let starsCount = 1;
+      let starsCount = 0;
       player.food.forEach(item => {
-        if (item.body && item.intact && Vector.magnitude(Vector.sub(item.body.position, player.body.position)) < 90) {
+        if (item.body && item.intact && Vector.magnitude(Vector.sub(item.body.position, fPos)) < 100) {
           starsCount++;
         }
       });
-      starsCount = Math.min(3, starsCount);
+      starsCount = Math.max(1, Math.min(3, starsCount));
 
       const currentBest = gameData.stars[currentLevel] || 0;
       if (starsCount > currentBest) {
@@ -1549,10 +1771,6 @@
         saveGameData();
         showFinaleModal();
       }
-    }
-
-    if (fPos.y > 540) {
-      killPlayer('SPLASH!', fPos.x, 500);
     }
   }
 
@@ -1580,6 +1798,70 @@
     modal.classList.remove('hidden');
   }
 
+  // --- PHYSICS STABILIZATION (Anti-flip fridge & skill-based food balance) ---
+  function stabilizePlayerPhysics() {
+    if (!player.body || gameState !== 'PLAYING') return;
+    const fBody = player.body;
+
+    // 1. Clamp max horizontal velocity for tight, deliberate platforming
+    if (fBody.velocity.x > 5.4) Body.setVelocity(fBody, { x: 5.4, y: fBody.velocity.y });
+    if (fBody.velocity.x < -5.4) Body.setVelocity(fBody, { x: -5.4, y: fBody.velocity.y });
+
+    // 2. Self-righting upright spring controller: allows expressive wobble (~12-18 deg) without flipping
+    if (Math.abs(fBody.angle) < 1.05) {
+      const targetLean = keys.right ? 0.12 : (keys.left ? -0.12 : 0);
+      const angleErr = targetLean - fBody.angle;
+      const stabilizedAngVel = fBody.angularVelocity * 0.78 + angleErr * 0.18;
+      Body.setAngularVelocity(fBody, Math.max(-0.22, Math.min(0.22, stabilizedAngVel)));
+    }
+
+    // 3. Skill-based roof balance: items are NOT glued (unless Egg Magnet is active)
+    const cosA = Math.cos(fBody.angle);
+    const sinA = Math.sin(fBody.angle);
+
+    player.food.forEach(item => {
+      if (!item.body || !item.intact || !item.attached) return;
+
+      const targetX = fBody.position.x + item.slotX * cosA - item.slotY * sinA;
+      const targetY = fBody.position.y + item.slotX * sinA + item.slotY * cosA;
+
+      const dx = targetX - item.body.position.x;
+      const dy = targetY - item.body.position.y;
+
+      if (eggMagnetActive) {
+        const blend = 0.68;
+        Body.setVelocity(item.body, {
+          x: item.body.velocity.x * (1 - blend) + (fBody.velocity.x + dx * blend) * blend,
+          y: item.body.velocity.y * (1 - blend) + (fBody.velocity.y + dy * blend) * blend
+        });
+        Body.setAngularVelocity(item.body, fBody.angularVelocity * 0.6 + (fBody.angle - item.body.angle) * 0.25);
+        return;
+      }
+
+      // Per-item balance tolerances: egg carton is steadiest, jam jar on top is riskiest!
+      const cfg = item.type === 'egg'
+        ? { horizAssist: 0.085, angAssist: 0.12, maxAngleDiff: 0.65, maxSlipX: 25 }
+        : item.type === 'milk'
+          ? { horizAssist: 0.055, angAssist: 0.08, maxAngleDiff: 0.52, maxSlipX: 21 }
+          : { horizAssist: 0.035, angAssist: 0.06, maxAngleDiff: 0.45, maxSlipX: 18 };
+
+      const angDiff = fBody.angle - item.body.angle;
+
+      // Detach if item slips horizontally past the roof edge, drops below roof, or tips over
+      if (Math.abs(fBody.angle) > 0.55 || Math.abs(angDiff) > cfg.maxAngleDiff || Math.abs(dx) > cfg.maxSlipX || dy < -48 || dy > 26) {
+        item.attached = false;
+        return;
+      }
+
+      // Subtle horizontal balance assist ONLY (no vertical glue!) -> vertical bounce is 100% real physics
+      Body.setVelocity(item.body, {
+        x: item.body.velocity.x + dx * cfg.horizAssist,
+        y: item.body.velocity.y
+      });
+      Body.setAngularVelocity(item.body, item.body.angularVelocity * 0.88 + angDiff * cfg.angAssist);
+    });
+  }
+
   // --- GAME UPDATE & RENDER LOOP ---
   let lastTime = performance.now();
 
@@ -1590,6 +1872,8 @@
 
     if (gameState === 'PLAYING' || gameState === 'DEAD') {
       handlePlayerInput(now);
+      stabilizePlayerPhysics();
+      player.wheelsTouchingGround = false;
       Engine.update(engine, 1000 / 60);
 
       // Smooth horizontal camera tracking
@@ -1607,7 +1891,7 @@
         checkpointObj.flagProgress = Math.min(1.0, checkpointObj.flagProgress + 0.05);
       }
 
-      checkLevelComplete();
+      checkLevelComplete(now);
     }
 
     render(now);
@@ -1621,8 +1905,8 @@
     const lWheel = player.leftWheel;
     const rWheel = player.rightWheel;
 
-    const moveForce = 0.0036;
-    const rollSpeed = 0.19;
+    const moveForce = player.isGrounded ? 0.0056 : 0.0044;
+    const rollSpeed = 0.20;
 
     if (keys.right) {
       player.facing = 1;
@@ -1636,8 +1920,8 @@
       Body.setAngularVelocity(rWheel, -rollSpeed);
     }
 
-    // Check if wheels are on ground
-    const onGround = (lWheel.velocity.y > -0.25 && rWheel.velocity.y > -0.25) && Math.abs(fBody.velocity.y) < 1.2;
+    // True ground contact check while fridge is upright
+    const onGround = player.wheelsTouchingGround && Math.abs(fBody.angle) < 0.8;
     if (onGround) {
       player.isGrounded = true;
       player.lastGroundedTime = now;
@@ -1645,6 +1929,19 @@
     } else {
       player.isGrounded = false;
     }
+
+    const applyJumpImpulse = (vy, vxMult) => {
+      const nextVx = Math.max(-5.4, Math.min(5.4, fBody.velocity.x * vxMult));
+      Body.setVelocity(fBody, { x: nextVx, y: vy });
+      Body.setVelocity(lWheel, { x: nextVx, y: vy });
+      Body.setVelocity(rWheel, { x: nextVx, y: vy });
+      player.food.forEach(item => {
+        if (item.body && item.intact && item.attached) {
+          const foodVy = eggMagnetActive ? vy : vy * 0.96;
+          Body.setVelocity(item.body, { x: nextVx, y: foodVy });
+        }
+      });
+    };
 
     // Check Jump Trigger (Grounded Jump with Coyote Time & Jump Buffer, or Mid-Air Double Jump)
     const withinJumpBuffer = (now - lastJumpPressTime) < JUMP_BUFFER_MS;
@@ -1659,9 +1956,7 @@
         player.lastJumpTime = now;
 
         sfx.playBoing();
-        Body.setVelocity(fBody, { x: fBody.velocity.x * 1.05, y: -11.0 });
-        Body.setVelocity(lWheel, { x: lWheel.velocity.x, y: -9.5 });
-        Body.setVelocity(rWheel, { x: rWheel.velocity.x, y: -9.5 });
+        applyJumpImpulse(-10.8, 1.04);
 
         // Dust puff
         for (let i = 0; i < 5; i++) {
@@ -1677,16 +1972,13 @@
           });
         }
       } else if (player.jumpsLeft === 1 && (now - player.lastJumpTime) > 130) {
-        // --- 2ND JUMP (DOUBLE JUMP IN MID-AIR: 65% OF FIRST JUMP) ---
+        // --- 2ND JUMP (DOUBLE JUMP IN MID-AIR: ~65% HEIGHT OF FIRST JUMP) ---
         lastJumpPressTime = -9999;
         player.jumpsLeft = 0;
         player.lastJumpTime = now;
 
         sfx.playDoubleJump();
-        // Snappy trajectory correction
-        Body.setVelocity(fBody, { x: fBody.velocity.x * 1.02, y: -7.5 });
-        Body.setVelocity(lWheel, { x: lWheel.velocity.x, y: -6.5 });
-        Body.setVelocity(rWheel, { x: rWheel.velocity.x, y: -6.5 });
+        applyJumpImpulse(-8.4, 1.02);
 
         // Cute white/cream steam puffs under the wheels
         for (let i = 0; i < 6; i++) {

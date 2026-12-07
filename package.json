@@ -1,0 +1,16 @@
+{
+  "name": "azlay-fridge-run",
+  "version": "2.0.0",
+  "description": "Azlay Fridge Run - Kitchen Escape mobile & web game by Azlay Studio",
+  "scripts": {
+    "prepare:www": "node -e \"const fs=require('fs');fs.mkdirSync('www',{recursive:true});for(const f of ['index.html','style.css','game.js','matter.min.js'])fs.copyFileSync(f,'www/'+f);\"",
+    "cap:sync": "npm run prepare:www && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/core": "^6.2.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.0"
+  }
+}

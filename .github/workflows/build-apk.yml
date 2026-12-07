@@ -1,0 +1,121 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'index.html'
+      - 'style.css'
+      - 'game.js'
+      - 'matter.min.js'
+      - 'package.json'
+      - 'capacitor.config.json'
+      - '.github/workflows/build-apk.yml'
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install Capacitor dependencies
+        run: npm install
+
+      - name: Prepare web assets and add Android platform
+        run: |
+          npm run prepare:www
+          npx cap add android
+
+      - name: Configure Landscape Orientation and App Icons
+        run: |
+          python3 -m pip install pillow
+          python3 - << 'EOF'
+          import os, glob
+          from PIL import Image
+
+          # 1. Force sensorLandscape orientation in AndroidManifest.xml
+          manifest_path = 'android/app/src/main/AndroidManifest.xml'
+          with open(manifest_path, 'r', encoding='utf-8') as f:
+              manifest = f.read()
+          if 'android:screenOrientation=' not in manifest:
+              manifest = manifest.replace(
+                  '<activity',
+                  '<activity\n            android:screenOrientation="sensorLandscape"',
+                  1
+              )
+          with open(manifest_path, 'w', encoding='utf-8') as f:
+              f.write(manifest)
+
+          # 2. Generate launcher icons from marketing-assets/cover-square.png
+          src = Image.open('marketing-assets/cover-square.png').convert('RGBA')
+          res_dir = 'android/app/src/main/res'
+
+          # Update ic_launcher_background color to warm cream #F7F3E9 if values/ic_launcher_background.xml exists
+          bg_xml = os.path.join(res_dir, 'values', 'ic_launcher_background.xml')
+          if os.path.exists(bg_xml):
+              with open(bg_xml, 'w', encoding='utf-8') as f:
+                  f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#F7F3E9</color>\n</resources>\n')
+
+          sizes = {
+              'mipmap-mdpi': (48, 108),
+              'mipmap-hdpi': (72, 162),
+              'mipmap-xhdpi': (96, 216),
+              'mipmap-xxhdpi': (144, 324),
+              'mipmap-xxxhdpi': (192, 432),
+          }
+
+          for folder, (icon_sz, fg_sz) in sizes.items():
+              d = os.path.join(res_dir, folder)
+              if not os.path.isdir(d):
+                  continue
+              # Remove any existing webp/png launcher icons to avoid duplicate resource names
+              for old in glob.glob(os.path.join(d, 'ic_launcher*')):
+                  os.remove(old)
+
+              # Standard & round icons
+              resized = src.resize((icon_sz, icon_sz), Image.Resampling.LANCZOS)
+              resized.save(os.path.join(d, 'ic_launcher.png'), 'PNG')
+              resized.save(os.path.join(d, 'ic_launcher_round.png'), 'PNG')
+
+              # Adaptive foreground icon (padded inside safe zone)
+              fg = Image.new('RGBA', (fg_sz, fg_sz), (247, 243, 233, 0))
+              inner_sz = int(fg_sz * 0.68)
+              inner = src.resize((inner_sz, inner_sz), Image.Resampling.LANCZOS)
+              offset = (fg_sz - inner_sz) // 2
+              fg.paste(inner, (offset, offset))
+              fg.save(os.path.join(d, 'ic_launcher_foreground.png'), 'PNG')
+
+          print('Configured AndroidManifest and launcher icons successfully.')
+          EOF
+
+      - name: Sync Capacitor Android
+        run: npx cap sync android
+
+      - name: Build Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Package APK Artifact
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk azlay-fridge-run.apk
+
+      - name: Upload Azlay Fridge Run APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: azlay-fridge-run-apk
+          path: azlay-fridge-run.apk

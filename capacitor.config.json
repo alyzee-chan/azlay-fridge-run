@@ -1,0 +1,8 @@
+{
+  "appId": "com.azlaystudio.fridgerun",
+  "appName": "Azlay Fridge Run",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#F7F3E9"
+  }
+}
