@@ -107,9 +107,51 @@ jobs:
 
       - name: Build Debug APK
         run: |
+          mkdir -p ~/.gradle/init.d
+          cat << 'EOF' > ~/.gradle/init.d/maven-mirror.gradle
+          def mirrorUrl = "https://maven-central.storage-download.googleapis.com/maven2/"
+
+          gradle.settingsEvaluated { settings ->
+              settings.pluginManagement.repositories.all { repo ->
+                  if (repo instanceof MavenArtifactRepository) {
+                      def u = repo.url.toString()
+                      if (u.contains("repo.maven.apache.org") || u.contains("repo1.maven.org")) {
+                          repo.setUrl(mirrorUrl)
+                      }
+                  }
+              }
+              settings.dependencyResolutionManagement.repositories.all { repo ->
+                  if (repo instanceof MavenArtifactRepository) {
+                      def u = repo.url.toString()
+                      if (u.contains("repo.maven.apache.org") || u.contains("repo1.maven.org")) {
+                          repo.setUrl(mirrorUrl)
+                      }
+                  }
+              }
+          }
+
+          gradle.allprojects { proj ->
+              proj.buildscript.repositories.all { repo ->
+                  if (repo instanceof MavenArtifactRepository) {
+                      def u = repo.url.toString()
+                      if (u.contains("repo.maven.apache.org") || u.contains("repo1.maven.org")) {
+                          repo.setUrl(mirrorUrl)
+                      }
+                  }
+              }
+              proj.repositories.all { repo ->
+                  if (repo instanceof MavenArtifactRepository) {
+                      def u = repo.url.toString()
+                      if (u.contains("repo.maven.apache.org") || u.contains("repo1.maven.org")) {
+                          repo.setUrl(mirrorUrl)
+                      }
+                  }
+              }
+          }
+          EOF
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon --max-workers=2
 
       - name: Package APK Artifact
         run: cp android/app/build/outputs/apk/debug/app-debug.apk azlay-fridge-run.apk
