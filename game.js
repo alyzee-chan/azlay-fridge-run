@@ -345,7 +345,8 @@
     unlockedLevel: 1,
     stars: {}, // { 1: 3, 2: 2, ... }
     selectedSkin: 'cream',
-    unlockedSkins: ['cream']
+    unlockedSkins: ['cream'],
+    seenMechanics: []
   };
 
   function loadGameData() {
@@ -354,6 +355,9 @@
       if (saved) {
         const parsed = JSON.parse(saved);
         gameData = Object.assign(gameData, parsed);
+        if (!Array.isArray(gameData.seenMechanics)) {
+          gameData.seenMechanics = [];
+        }
       }
     } catch (e) {
       console.warn('Could not load save data', e);
@@ -394,8 +398,9 @@
 
   const canvas = document.getElementById('game-canvas');
   const ctx = canvas.getContext('2d');
-  const V_WIDTH = 960;
+  const BASE_V_WIDTH = 960;
   const V_HEIGHT = 540;
+  let viewWidth = BASE_V_WIDTH;
 
   let engine = null;
   let world = null;
@@ -407,6 +412,333 @@
   let isRestarting = false;
   let eggMagnetActive = false;
   let cameraX = 0;
+  let levelAttempts = {}; // { [lvlNum]: failCount }
+  let pendingMechanicId = null;
+
+  function updateCanvasViewport() {
+    const wrapper = document.getElementById('game-wrapper');
+    if (!wrapper) return;
+    const w = wrapper.clientWidth || window.innerWidth || BASE_V_WIDTH;
+    const h = wrapper.clientHeight || window.innerHeight || V_HEIGHT;
+    const aspect = w / Math.max(1, h);
+    const nextWidth = aspect >= 1.25
+      ? Math.max(760, Math.round(V_HEIGHT * aspect))
+      : BASE_V_WIDTH;
+    if (canvas.width !== nextWidth || canvas.height !== V_HEIGHT) {
+      canvas.width = nextWidth;
+      canvas.height = V_HEIGHT;
+    }
+    viewWidth = nextWidth;
+  }
+
+  function worldToScreen(wx, wy) {
+    const scaleX = (canvas.clientWidth || viewWidth) / viewWidth;
+    const scaleY = (canvas.clientHeight || V_HEIGHT) / V_HEIGHT;
+    return {
+      x: (wx - cameraX) * scaleX,
+      y: wy * scaleY
+    };
+  }
+
+  function isGameplayPaused() {
+    const modalIds = ['mechanic-modal', 'hint-modal', 'ad-sim-modal', 'levels-modal', 'skins-modal'];
+    return modalIds.some(id => {
+      const el = document.getElementById(id);
+      return el && !el.classList.contains('hidden');
+    });
+  }
+
+  function clearActiveInputs() {
+    keys.left = false;
+    keys.right = false;
+    lastJumpPressTime = -9999;
+    ['btn-touch-left', 'btn-touch-right', 'btn-touch-jump'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.classList.remove('active');
+    });
+  }
+
+  // --- FULLSCREEN SUPPORT (Web & Native Android) ---
+  function isNativeCapacitorApp() {
+    return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  }
+
+  function getFullscreenElement() {
+    return document.fullscreenElement || document.webkitFullscreenElement || null;
+  }
+
+  function syncFullscreenUI() {
+    const isNative = isNativeCapacitorApp();
+    const activeFs = !!getFullscreenElement();
+    document.querySelectorAll('.btn-fullscreen-toggle').forEach(btn => {
+      if (isNative) {
+        btn.classList.add('hidden');
+        return;
+      }
+      const enterIcon = btn.querySelector('.icon-fs-enter');
+      const exitIcon = btn.querySelector('.icon-fs-exit');
+      if (enterIcon) enterIcon.classList.toggle('hidden', activeFs);
+      if (exitIcon) exitIcon.classList.toggle('hidden', !activeFs);
+    });
+    updateCanvasViewport();
+  }
+
+  function toggleFullscreen() {
+    if (isNativeCapacitorApp()) return;
+    try {
+      if (getFullscreenElement()) {
+        const exitFn = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exitFn) exitFn.call(document);
+      } else {
+        const root = document.documentElement;
+        const reqFn = root.requestFullscreen || root.webkitRequestFullscreen;
+        if (reqFn) {
+          const p = reqFn.call(root);
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        }
+        if (screen.orientation && screen.orientation.lock) {
+          screen.orientation.lock('landscape').catch(() => {});
+        }
+      }
+    } catch (e) {
+      // Ignore browser permission restrictions cleanly
+    }
+  }
+
+  function tryAutoFullscreenOnMobile() {
+    if (isNativeCapacitorApp() || getFullscreenElement()) return;
+    const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+    if (!isTouchDevice) return;
+    try {
+      const root = document.documentElement;
+      const reqFn = root.requestFullscreen || root.webkitRequestFullscreen;
+      if (reqFn) {
+        const p = reqFn.call(root);
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      }
+      if (screen.orientation && screen.orientation.lock) {
+        screen.orientation.lock('landscape').catch(() => {});
+      }
+    } catch (e) {
+      // Browser may block auto-fullscreen; dedicated toggle button remains available
+    }
+  }
+
+  // --- OBSTACLE MECHANIC PRESENTATIONS & LEVEL HINTS ---
+  const MECHANIC_GUIDES = {
+    basics_fake_bridge: {
+      title: 'Balance & Fake Bridges',
+      desc: 'Keep at least 1 breakfast item on your roof (all 3 = 3 Stars!). Some wooden bridges look safe but pull away the moment you get close.',
+      how: 'Use Double Jump (JUMP x2) to cross wide sinks cleanly without tilting too far!',
+      svg: `<svg viewBox="0 0 88 62"><rect x="6" y="42" width="24" height="16" fill="#C68B59" stroke="#2B2118" stroke-width="2.2"/><rect x="58" y="42" width="24" height="16" fill="#C68B59" stroke="#2B2118" stroke-width="2.2"/><rect x="33" y="42" width="22" height="7" fill="#DFC09E" stroke="#2B2118" stroke-width="2" stroke-dasharray="3 2"/><path d="M24 38 L14 38 M14 38 L18 34 M14 38 L18 42" stroke="#DE4B43" stroke-width="2.4" fill="none" stroke-linecap="round"/><rect x="8" y="14" width="16" height="24" rx="3" fill="#F5EAD4" stroke="#2B2118" stroke-width="2"/><circle cx="14" cy="21" r="2" fill="#2B2118"/><circle cx="19" cy="21" r="2" fill="#2B2118"/></svg>`
+    },
+    cupboard: {
+      title: 'Slamming Cupboards',
+      desc: 'Overhead white cabinets detect movement underneath and slam downward! Touching a slamming cupboard knocks food off your roof or traps you.',
+      how: 'Walk close to trigger the slam, pause for it to lift back up, then roll cleanly underneath.',
+      svg: `<svg viewBox="0 0 88 62"><rect x="8" y="48" width="72" height="10" fill="#C68B59" stroke="#2B2118" stroke-width="2"/><rect x="24" y="6" width="40" height="26" fill="#FAF6ED" stroke="#2B2118" stroke-width="2.4"/><rect x="38" y="25" width="12" height="4" fill="#2B2118"/><path d="M44 35 L44 45 M39 40 L44 45 L49 40" stroke="#DE4B43" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+    },
+    runaway_exit: {
+      title: 'Runaway Exit Door',
+      desc: 'Not every green EXIT door stays put! Some trick doors sprint forward over open sinks right when you reach for them.',
+      how: 'Brake before any nearby sink! Trigger the door first, watch where it stops, then jump across.',
+      svg: `<svg viewBox="0 0 88 62"><rect x="18" y="16" width="22" height="32" fill="#48A968" stroke="#2B2118" stroke-width="2.2"/><circle cx="35" cy="32" r="2" fill="#FFD700"/><path d="M46 30 L74 30 M68 24 L75 30 L68 36" stroke="#DE4B43" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M10 26 L15 26 M8 34 L14 34" stroke="#2B2118" stroke-width="2" stroke-linecap="round"/></svg>`
+    },
+    toaster: {
+      title: 'Toaster Rockets',
+      desc: 'Chrome kitchen toasters launch scorching burnt toast horizontally at fridge height as soon as you enter range.',
+      how: 'Trigger the toaster from a safe spot, then jump right over the flying toast!',
+      svg: `<svg viewBox="0 0 88 62"><rect x="52" y="26" width="28" height="24" rx="3" fill="#E0E0E0" stroke="#2B2118" stroke-width="2.2"/><rect x="12" y="24" width="20" height="18" rx="3" fill="#C68B59" stroke="#2B2118" stroke-width="2.2"/><rect x="16" y="28" width="12" height="10" fill="#8C5833"/><path d="M48 33 L36 33 M40 28 L35 33 L40 38" stroke="#DE4B43" stroke-width="2.5" fill="none" stroke-linecap="round"/></svg>`
+    },
+    seesaw_checkpoint: {
+      title: 'Seesaws & Checkpoints',
+      desc: 'Cutting boards balanced over sinks tilt fast under your weight! Along longer stages, Checkered Flags act as Checkpoints.',
+      how: 'Keep moving across tilting boards, and pass the Checkered Flag to save your progress and food!',
+      svg: `<svg viewBox="0 0 88 62"><g transform="rotate(-12 34 42)"><rect x="8" y="38" width="52" height="8" rx="2" fill="#C68B59" stroke="#2B2118" stroke-width="2.2"/></g><circle cx="34" cy="42" r="4" fill="#2B2118"/><line x1="70" y1="12" x2="70" y2="52" stroke="#2B2118" stroke-width="2.5"/><rect x="70" y="13" width="14" height="10" fill="#DE4B43" stroke="#2B2118" stroke-width="1.8"/></svg>`
+    },
+    shaker: {
+      title: 'Falling Shakers',
+      desc: 'Giant salt and pepper shakers hang high above counters and drop like anvils when you roll underneath. Getting squashed is instant KO!',
+      how: 'Step slightly forward to bait each shaker’s drop, stop fast, then jump over it.',
+      svg: `<svg viewBox="0 0 88 62"><rect x="30" y="8" width="28" height="36" rx="3" fill="#FAF6ED" stroke="#2B2118" stroke-width="2.4"/><rect x="33" y="11" width="22" height="7" fill="#2B2118"/><path d="M20 18 L20 44 M15 39 L20 44 L25 39" stroke="#DE4B43" stroke-width="2.6" fill="none" stroke-linecap="round"/><path d="M68 18 L68 44 M63 39 L68 44 L73 39" stroke="#DE4B43" stroke-width="2.6" fill="none" stroke-linecap="round"/></svg>`
+    },
+    fan: {
+      title: 'Retro Fan Headwind',
+      desc: 'Teal countertop fans blast a steady gust pushing your fridge backward—even while you are jumping in mid-air!',
+      how: 'Hold Right continuously against the breeze and save your Double Jump for the sink edge.',
+      svg: `<svg viewBox="0 0 88 62"><circle cx="62" cy="28" r="15" fill="#72C4A8" stroke="#2B2118" stroke-width="2.2"/><rect x="59" y="43" width="6" height="8" fill="#FAF6ED" stroke="#2B2118" stroke-width="2"/><rect x="50" y="51" width="24" height="5" fill="#FAF6ED" stroke="#2B2118" stroke-width="2"/><path d="M42 20 Q28 16 14 22 M40 30 Q26 26 12 32 M42 40 Q28 36 16 42" stroke="#4A89DC" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>`
+    },
+    decoy_door: {
+      title: 'Decoy Exit & Trapdoor',
+      desc: 'Some EXIT doors sit on top of a fake plank that disappears beneath you, warping the real exit much farther ahead!',
+      how: 'Jump BEFORE reaching the decoy door so you clear the vanishing floor safely.',
+      svg: `<svg viewBox="0 0 88 62"><rect x="30" y="10" width="28" height="32" fill="#48A968" stroke="#2B2118" stroke-width="2.2"/><line x1="28" y1="8" x2="60" y2="44" stroke="#DE4B43" stroke-width="3.2" stroke-linecap="round"/><rect x="24" y="46" width="40" height="7" fill="#DFC09E" stroke="#2B2118" stroke-width="2" stroke-dasharray="4 3"/></svg>`
+    },
+    whisk: {
+      title: 'Spinning Metal Whisks',
+      desc: 'Rotating metal whisk blades sweep down toward fridge height. Touching a spinning blade wrecks the fridge instantly!',
+      how: 'Wait just in front of each whisk until the blade rotates horizontal, then roll quickly underneath.',
+      svg: `<svg viewBox="0 0 88 62"><circle cx="44" cy="31" r="22" fill="none" stroke="#DE4B43" stroke-width="2" stroke-dasharray="4 3"/><g transform="rotate(35 44 31)"><rect x="39" y="8" width="10" height="46" rx="2" fill="#A0A0A0" stroke="#2B2118" stroke-width="2.2"/></g><circle cx="44" cy="31" r="3.5" fill="#2B2118"/></svg>`
+    },
+    vanish_steps: {
+      title: 'Vanishing Stepping Planks',
+      desc: 'Over wide sinks, some stepping planks are illusions—they vanish moments after you jump toward them!',
+      how: 'Land on solid planks, then use your Double Jump to skip over any vanishing second plank.',
+      svg: `<svg viewBox="0 0 88 62"><rect x="8" y="34" width="28" height="10" fill="#C68B59" stroke="#2B2118" stroke-width="2.2"/><rect x="50" y="34" width="30" height="10" fill="rgba(198,139,89,0.35)" stroke="#DE4B43" stroke-width="2.2" stroke-dasharray="4 3"/><path d="M22 28 Q44 6 66 24" stroke="#48A968" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>`
+    },
+    rolling_pin: {
+      title: 'Rolling Pin Ramps',
+      desc: 'Angled wooden shelves hold heavy rolling pins that drop and barrel straight toward you along the counter!',
+      how: 'Step forward to trigger the ramp drop, wait a split second, then jump cleanly over the pin.',
+      svg: `<svg viewBox="0 0 88 62"><g transform="rotate(-16 52 24)"><rect x="24" y="20" width="54" height="8" fill="#DFC09E" stroke="#2B2118" stroke-width="2"/></g><circle cx="32" cy="38" r="13" fill="#C68B59" stroke="#2B2118" stroke-width="2.4"/><path d="M16 40 L10 40" stroke="#DE4B43" stroke-width="2.5" stroke-linecap="round"/></svg>`
+    },
+    jam_ceiling: {
+      title: 'Sticky Jam Ceiling',
+      desc: 'Overhead shelves coated in strawberry jam create a sticky drag zone that grabs and slows anything jumping up near them!',
+      how: 'Stay low under jam-coated shelves—only jump when crossing an open sink.',
+      svg: `<svg viewBox="0 0 88 62"><rect x="10" y="14" width="68" height="12" fill="#C68B59" stroke="#2B2118" stroke-width="2.2"/><path d="M14 26 Q22 40 30 26 Q38 42 46 26 Q56 40 64 26 Q70 36 74 26 Z" fill="#DE4B43" stroke="#2B2118" stroke-width="2"/></svg>`
+    },
+    inverted_switch: {
+      title: 'Inverted EXIT Buttons',
+      desc: 'Red floor buttons labeled EXIT look helpful, but pressing one slams the exit gate shut instead of opening it!',
+      how: 'Never touch a red EXIT button—jump right over every button to keep the exit gate open!',
+      svg: `<svg viewBox="0 0 88 62"><rect x="12" y="42" width="32" height="10" rx="2" fill="#DE4B43" stroke="#2B2118" stroke-width="2.2"/><rect x="58" y="14" width="14" height="38" fill="#8C5833" stroke="#2B2118" stroke-width="2.2"/><path d="M16 32 Q28 12 42 32" stroke="#48A968" stroke-width="2.5" fill="none" stroke-linecap="round"/></svg>`
+    },
+    air_swat: {
+      title: 'Anti-Jump Ceiling Swat',
+      desc: 'A watchful cupboard hangs over a bridge that actually looks solid—if you jump high over the gap, it swats you out of the air!',
+      how: 'Trust the bridge this time: roll straight across without jumping high.',
+      svg: `<svg viewBox="0 0 88 62"><rect x="18" y="8" width="52" height="20" fill="#FAF6ED" stroke="#2B2118" stroke-width="2.2"/><rect x="12" y="46" width="64" height="8" fill="#C68B59" stroke="#2B2118" stroke-width="2.2"/><path d="M44 30 L44 41 M39 36 L44 41 L49 36" stroke="#DE4B43" stroke-width="2.5" fill="none" stroke-linecap="round"/></svg>`
+    },
+    gauntlet: {
+      title: 'The Final Gauntlet',
+      desc: 'Everything in the kitchen fights to keep you inside: a tilting seesaw, a rolling pin, a toaster rocket, and one last runaway exit!',
+      how: 'Use the center checkpoint, bait hazards before jumping, and sprint into freedom!',
+      svg: `<svg viewBox="0 0 88 62"><circle cx="24" cy="36" r="10" fill="#C68B59" stroke="#2B2118" stroke-width="2.2"/><rect x="44" y="16" width="24" height="32" fill="#48A968" stroke="#2B2118" stroke-width="2.2"/><circle cx="62" cy="32" r="2" fill="#FFD700"/><path d="M36 22 L42 14 M34 15 L44 21" stroke="#F6C344" stroke-width="2.4" stroke-linecap="round"/></svg>`
+    }
+  };
+
+  const LEVEL_HINTS = {
+    1: {
+      clue: 'The wooden plank over the sink slides away when you get close to it.',
+      strategy: 'Walk toward the edge of the first counter to trigger the plank, or jump early and use your Double Jump (press JUMP twice) right over the gap to the right counter.'
+    },
+    2: {
+      clue: 'The white cupboard in the middle slams down as soon as you approach it.',
+      strategy: 'Step forward just enough to make the cupboard drop, pause until it rises back to the ceiling, then roll underneath to the green EXIT door.'
+    },
+    3: {
+      clue: 'The EXIT door won’t stay still—and there is a water sink hiding right behind it!',
+      strategy: 'Approach the EXIT slowly and stop before the sink edge. Let the door sprint across to the right counter, then Double Jump over the sink to reach it.'
+    },
+    4: {
+      clue: 'A toaster on the second counter fires flying toast at you once you cross the first sink.',
+      strategy: 'Double Jump onto the middle counter to trigger the toaster, immediately jump over the flying toast, then hop across the second sink to the exit.'
+    },
+    5: {
+      clue: 'The cutting board pivots like a seesaw, and a Checkered Flag waits in the middle.',
+      strategy: 'Keep holding Right to zip across the seesaw before it tilts too steeply, touch the checkpoint flag, then jump onto the small plank and Double Jump to the finish.'
+    },
+    6: {
+      clue: 'Two heavy spice shakers hang above the counter and plummet straight down as you pass.',
+      strategy: 'Walk gently toward each shaker until it snaps and falls in front of you, stop so it doesn’t squash you, then jump over the fallen shaker.'
+    },
+    7: {
+      clue: 'Two strong fans push you left across the sinks—even while you are airborne!',
+      strategy: 'Keep holding Right nonstop! Run right to the sink edge before your first jump, and use your Double Jump mid-air to overcome the headwind.'
+    },
+    8: {
+      clue: 'The first EXIT door is a decoy sitting on a trapdoor—and a shaker guards the real exit ahead!',
+      strategy: 'Jump BEFORE reaching the decoy door to clear the wide gap onto the second counter, touch the checkpoint, bait the falling shaker, then jump over it to the real exit.'
+    },
+    9: {
+      clue: 'Two spinning metal whisks block the counter when vertical, leaving room only when horizontal.',
+      strategy: 'Stop just before each whisk, wait until the blade rotates horizontal above your food, then roll swiftly underneath without jumping.'
+    },
+    10: {
+      clue: 'Each sink has two planks—but the second plank vanishes almost immediately after you approach it!',
+      strategy: 'Land on the first solid plank in each sink, then Double Jump directly from that first plank onto the far counter, skipping the vanishing second plank.'
+    },
+    11: {
+      clue: 'Wooden rolling pins drop from angled ramps overhead and race toward you.',
+      strategy: 'Step forward to trigger the first rolling pin, wait for it to roll down onto the counter, jump cleanly over it, cross the sink at the checkpoint, and repeat for the second pin.'
+    },
+    12: {
+      clue: 'The low shelves drip with sticky jam that grabs and slows you if you jump too high beneath them.',
+      strategy: 'Do NOT jump under the overhead shelves—just roll smoothly along the counter underneath, and jump only across the center sink.'
+    },
+    13: {
+      clue: 'Pressing a red EXIT button actually slams the wooden exit gate shut!',
+      strategy: 'Jump clean OVER the first red button, pass the checkpoint, jump clean OVER the second red button, and roll underneath the open wooden gate.'
+    },
+    14: {
+      clue: 'Unlike Level 1, the bridge here is real—but jumping high above it triggers a ceiling swat!',
+      strategy: 'Do not jump over the wooden bridge! Roll straight across at floor level to avoid triggering the overhead cupboard, then cruise to the exit.'
+    },
+    15: {
+      clue: 'Four classic kitchen tricks back-to-back: seesaw, rolling pin, toaster rocket, and a sliding exit door.',
+      strategy: 'Zip fast over the seesaw, bait the rolling pin before the second sink, Double Jump the sink onto the final counter, jump the flying toast, and chase the exit door a few extra steps right!'
+    }
+  };
+
+  function showMechanicModal(lvlNum, isFirstTime = false) {
+    const def = LEVEL_DEFINITIONS[lvlNum - 1];
+    if (!def) return;
+    const guide = MECHANIC_GUIDES[def.mechanicId];
+    if (!guide) return;
+
+    pendingMechanicId = isFirstTime ? def.mechanicId : null;
+    clearActiveInputs();
+
+    const badgeEl = document.getElementById('mechanic-badge');
+    const illusEl = document.getElementById('mechanic-illus');
+    const titleEl = document.getElementById('mechanic-title');
+    const descEl = document.getElementById('mechanic-desc');
+    const howEl = document.getElementById('mechanic-how');
+    const modal = document.getElementById('mechanic-modal');
+
+    badgeEl.textContent = isFirstTime ? `NEW MECHANIC • LEVEL ${lvlNum}` : `OBSTACLE GUIDE • LEVEL ${lvlNum}`;
+    illusEl.innerHTML = guide.svg;
+    titleEl.textContent = guide.title;
+    descEl.textContent = guide.desc;
+    howEl.textContent = guide.how;
+
+    modal.classList.remove('hidden');
+  }
+
+  function closeMechanicModal() {
+    const modal = document.getElementById('mechanic-modal');
+    if (modal.classList.contains('hidden')) return;
+    modal.classList.add('hidden');
+
+    if (pendingMechanicId && !gameData.seenMechanics.includes(pendingMechanicId)) {
+      gameData.seenMechanics.push(pendingMechanicId);
+      saveGameData();
+    }
+    pendingMechanicId = null;
+    clearActiveInputs();
+  }
+
+  function showHintModal(lvlNum) {
+    const def = LEVEL_DEFINITIONS[lvlNum - 1];
+    const hint = LEVEL_HINTS[lvlNum];
+    if (!def || !hint) return;
+
+    clearActiveInputs();
+    document.getElementById('hint-modal-title').textContent = `Level ${lvlNum}: ${def.title}`;
+    document.getElementById('hint-clue-text').textContent = hint.clue;
+    document.getElementById('hint-solution-text').textContent = hint.strategy;
+    document.getElementById('hint-solution-wrap').classList.add('hidden');
+    document.getElementById('btn-reveal-solution').classList.remove('hidden');
+    document.getElementById('hint-modal').classList.remove('hidden');
+  }
+
+  function closeHintModal() {
+    const modal = document.getElementById('hint-modal');
+    if (modal.classList.contains('hidden')) return;
+    modal.classList.add('hidden');
+    clearActiveInputs();
+  }
 
   // Checkpoint State
   let activeCheckpoint = null; // { x, y, foodIntact: [true, true, true] }
@@ -626,13 +958,18 @@
     sfx.playTroll();
     crazy.showMidgameAd();
 
+    levelAttempts[currentLevel] = (levelAttempts[currentLevel] || 0) + 1;
+    const hintBtn = document.getElementById('btn-hud-hint');
+    if (hintBtn && levelAttempts[currentLevel] >= 3) {
+      hintBtn.classList.add('pulse-hint');
+    }
+
     if (hazardX !== undefined && hazardY !== undefined) {
       player.eyesTarget = { x: hazardX, y: hazardY };
     }
 
-    const screenX = (player.body.position.x - cameraX) * (canvas.clientWidth / V_WIDTH);
-    const screenY = player.body.position.y * (canvas.clientHeight / V_HEIGHT);
-    showComicBubble(screenX, screenY, reason);
+    const pos = worldToScreen(player.body.position.x, player.body.position.y);
+    showComicBubble(pos.x, pos.y, reason);
 
     for (let i = 0; i < 14; i++) {
       particles.push({
@@ -668,6 +1005,7 @@
     {
       id: 1,
       title: "The Fake Bridge",
+      mechanicId: "basics_fake_bridge",
       width: 960,
       spawn: { x: 100, y: 364 },
       exit: { x: 820, y: 390 },
@@ -704,6 +1042,7 @@
     {
       id: 2,
       title: "Mind Your Head",
+      mechanicId: "cupboard",
       width: 960,
       spawn: { x: 100, y: 364 },
       exit: { x: 820, y: 390 },
@@ -751,6 +1090,7 @@
     {
       id: 3,
       title: "Runaway Exit",
+      mechanicId: "runaway_exit",
       width: 1080,
       spawn: { x: 100, y: 364 },
       exit: { x: 520, y: 390 },
@@ -784,6 +1124,7 @@
     {
       id: 4,
       title: "Toaster Rocket",
+      mechanicId: "toaster",
       width: 1200,
       spawn: { x: 80, y: 364 },
       exit: { x: 1080, y: 390 },
@@ -839,6 +1180,7 @@
     {
       id: 5,
       title: "Slippery Seesaw",
+      mechanicId: "seesaw_checkpoint",
       width: 1350,
       spawn: { x: 100, y: 364 },
       exit: { x: 1220, y: 390 },
@@ -883,6 +1225,7 @@
     {
       id: 6,
       title: "The Heavy Seasoning",
+      mechanicId: "shaker",
       width: 1400,
       spawn: { x: 100, y: 364 },
       exit: { x: 1260, y: 390 },
@@ -941,6 +1284,7 @@
     {
       id: 7,
       title: "Retro Fan Gust",
+      mechanicId: "fan",
       width: 1450,
       spawn: { x: 100, y: 364 },
       exit: { x: 1320, y: 390 },
@@ -983,6 +1327,7 @@
     {
       id: 8,
       title: "The Decoy Door",
+      mechanicId: "decoy_door",
       width: 1450,
       spawn: { x: 100, y: 364 },
       exit: { x: 500, y: 390 }, // Decoy exit at 500
@@ -1016,11 +1361,8 @@
             if (player.body.position.x > 395 && !decoyTriggered) {
               decoyTriggered = true;
               sfx.playSnap();
-              showComicBubble(
-                (500 - cameraX) * (canvas.clientWidth / V_WIDTH),
-                360 * (canvas.clientHeight / V_HEIGHT),
-                "NOPE!"
-              );
+              const decoyPos = worldToScreen(500, 360);
+              showComicBubble(decoyPos.x, decoyPos.y, "NOPE!");
               removeLevelBody(trapdoor);
               exitZone.x = 1320;
               exitZone.y = 390;
@@ -1040,6 +1382,7 @@
     {
       id: 9,
       title: "The Whisker Gauntlet",
+      mechanicId: "whisk",
       width: 1500,
       spawn: { x: 100, y: 364 },
       exit: { x: 1360, y: 390 },
@@ -1092,6 +1435,7 @@
     {
       id: 10,
       title: "Vanishing Steps",
+      mechanicId: "vanish_steps",
       width: 1500,
       spawn: { x: 80, y: 364 },
       exit: { x: 1380, y: 390 },
@@ -1139,6 +1483,7 @@
     {
       id: 11,
       title: "Rolling Pin Valley",
+      mechanicId: "rolling_pin",
       width: 1600,
       spawn: { x: 100, y: 364 },
       exit: { x: 1460, y: 390 },
@@ -1200,6 +1545,7 @@
     {
       id: 12,
       title: "Jammy Cavern",
+      mechanicId: "jam_ceiling",
       width: 1600,
       spawn: { x: 100, y: 364 },
       exit: { x: 1480, y: 390 },
@@ -1230,6 +1576,7 @@
     {
       id: 13,
       title: "The Inverted Switch",
+      mechanicId: "inverted_switch",
       width: 1650,
       spawn: { x: 100, y: 364 },
       exit: { x: 1520, y: 390 },
@@ -1263,11 +1610,8 @@
                 player.body.position.y > 350 && !switchTriggered) {
               switchTriggered = true;
               sfx.playSnap();
-              showComicBubble(
-                (player.body.position.x - cameraX) * (canvas.clientWidth / V_WIDTH),
-                350 * (canvas.clientHeight / V_HEIGHT),
-                "DOOR CLOSED!"
-              );
+              const btnPos = worldToScreen(player.body.position.x, 350);
+              showComicBubble(btnPos.x, btnPos.y, "DOOR CLOSED!");
               Body.setPosition(gate, { x: 1380, y: 330 });
             }
           }
@@ -1279,6 +1623,7 @@
     {
       id: 14,
       title: "The Double Troll",
+      mechanicId: "air_swat",
       width: 1650,
       spawn: { x: 100, y: 364 },
       exit: { x: 1520, y: 390 },
@@ -1308,6 +1653,7 @@
     {
       id: 15,
       title: "The Kitchen Gauntlet",
+      mechanicId: "gauntlet",
       width: 1850,
       spawn: { x: 80, y: 364 },
       exit: { x: 1720, y: 390 },
@@ -1547,13 +1893,24 @@
     const savedFood = respawnAtCheckpoint && activeCheckpoint ? activeCheckpoint.foodIntact : null;
 
     createFridgePlayer(spawnX, spawnY, savedFood);
-    cameraX = Math.max(0, Math.min(currentLevelWidth - V_WIDTH, spawnX - V_WIDTH * 0.35));
+    updateCanvasViewport();
+    if (currentLevelWidth <= viewWidth) {
+      cameraX = -(viewWidth - currentLevelWidth) / 2;
+    } else {
+      cameraX = Math.max(0, Math.min(currentLevelWidth - viewWidth, spawnX - viewWidth * 0.35));
+    }
 
     // Update HUD
-    document.getElementById('hud-level-title').textContent = `Level ${lvlNum}: ${def.title}`;
+    document.getElementById('hud-level-title').textContent = `Level ${lvlNum}`;
+    const subEl = document.getElementById('hud-level-sub');
+    if (subEl) subEl.textContent = `: ${def.title}`;
     updateFoodTrackerHUD();
     document.getElementById('hud-magnet-badge').classList.toggle('hidden', !eggMagnetActive);
     document.getElementById('hud-checkpoint-badge').classList.toggle('hidden', !(checkpointObj && checkpointObj.reached));
+    const hintBtn = document.getElementById('btn-hud-hint');
+    if (hintBtn) {
+      hintBtn.classList.toggle('pulse-hint', (levelAttempts[lvlNum] || 0) >= 3);
+    }
 
     // Track true wheel-to-ground contact each step
     Events.on(engine, 'collisionActive', (e) => {
@@ -1628,6 +1985,10 @@
 
     gameState = 'PLAYING';
     crazy.gameplayStart();
+
+    if (!respawnAtCheckpoint && def.mechanicId && !gameData.seenMechanics.includes(def.mechanicId)) {
+      showMechanicModal(lvlNum, true);
+    }
   }
 
   function loseFoodItem(item) {
@@ -1742,6 +2103,9 @@
     if (Math.abs(fPos.x - exitZone.x) < 38 && Math.abs(fPos.y - exitZone.y) < 55) {
       gameState = 'WIN';
       activeCheckpoint = null;
+      levelAttempts[currentLevel] = 0;
+      const hintBtn = document.getElementById('btn-hud-hint');
+      if (hintBtn) hintBtn.classList.remove('pulse-hint');
       sfx.playWin();
       crazy.happytime();
       crazy.gameplayStop();
@@ -1870,16 +2234,20 @@
     const dt = Math.min((now - lastTime) / 1000, 0.1);
     lastTime = now;
 
-    if (gameState === 'PLAYING' || gameState === 'DEAD') {
+    if ((gameState === 'PLAYING' || gameState === 'DEAD') && !isGameplayPaused()) {
       handlePlayerInput(now);
       stabilizePlayerPhysics();
       player.wheelsTouchingGround = false;
       Engine.update(engine, 1000 / 60);
 
-      // Smooth horizontal camera tracking
-      const targetCamX = player.body.position.x - V_WIDTH * 0.35;
-      cameraX += (targetCamX - cameraX) * 0.1;
-      cameraX = Math.max(0, Math.min(currentLevelWidth - V_WIDTH, cameraX));
+      // Smooth horizontal camera tracking (centers narrow levels on ultrawide displays)
+      if (currentLevelWidth <= viewWidth) {
+        cameraX = -(viewWidth - currentLevelWidth) / 2;
+      } else {
+        const targetCamX = player.body.position.x - viewWidth * 0.35;
+        cameraX += (targetCamX - cameraX) * 0.1;
+        cameraX = Math.max(0, Math.min(currentLevelWidth - viewWidth, cameraX));
+      }
 
       // Update level traps
       levelTraps.forEach(trap => {
@@ -1998,8 +2366,22 @@
   }
 
   // --- ARTISANAL VECTOR CANVAS RENDERING ---
+  function drawCounterExtension(x, w) {
+    if (w <= 0) return;
+    ctx.save();
+    ctx.fillStyle = '#B87C4B';
+    ctx.fillRect(x, 420, w, 160);
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = '#2B2118';
+    ctx.strokeRect(x, 420, w, 160);
+    ctx.fillStyle = '#D5B28D';
+    ctx.fillRect(x, 420, w, 12);
+    ctx.strokeRect(x, 420, w, 12);
+    ctx.restore();
+  }
+
   function render(now) {
-    ctx.clearRect(0, 0, V_WIDTH, V_HEIGHT);
+    ctx.clearRect(0, 0, viewWidth, V_HEIGHT);
 
     if (gameState === 'MENU') {
       drawChicMenuKitchen(now);
@@ -2012,6 +2394,14 @@
 
     ctx.save();
     ctx.translate(-cameraX, 0);
+
+    // Seamless kitchen counter extensions outside level boundaries on ultrawide screens
+    if (cameraX < 0) {
+      drawCounterExtension(cameraX - 10, -cameraX + 10);
+    }
+    if (cameraX + viewWidth > currentLevelWidth) {
+      drawCounterExtension(currentLevelWidth, cameraX + viewWidth - currentLevelWidth + 10);
+    }
 
     // Decorative kitchen elements
     drawDecorations();
@@ -2047,56 +2437,57 @@
   function drawChicMenuKitchen(now) {
     // 1. Warm Cream Tile Wall
     ctx.fillStyle = '#F7F3E9';
-    ctx.fillRect(0, 0, V_WIDTH, V_HEIGHT);
+    ctx.fillRect(0, 0, viewWidth, V_HEIGHT);
 
     // Grout lines
     ctx.strokeStyle = 'rgba(210, 198, 180, 0.45)';
     ctx.lineWidth = 1.5;
     const tileSize = 60;
-    for (let x = 0; x < V_WIDTH; x += tileSize) {
+    for (let x = 0; x < viewWidth; x += tileSize) {
       ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, V_HEIGHT); ctx.stroke();
     }
     for (let y = 0; y < V_HEIGHT; y += tileSize) {
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(V_WIDTH, y); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(viewWidth, y); ctx.stroke();
     }
 
     // Large kitchen window with morning sky
+    const winX = Math.max(45, Math.round(viewWidth * 0.06));
     ctx.save();
     ctx.fillStyle = '#E8F2F8';
     ctx.strokeStyle = '#2B2118';
     ctx.lineWidth = 3.5;
-    ctx.fillRect(60, 40, 180, 220);
-    ctx.strokeRect(60, 40, 180, 220);
+    ctx.fillRect(winX, 40, 180, 220);
+    ctx.strokeRect(winX, 40, 180, 220);
     ctx.beginPath();
-    ctx.moveTo(150, 40); ctx.lineTo(150, 260);
-    ctx.moveTo(60, 150); ctx.lineTo(240, 150);
+    ctx.moveTo(winX + 90, 40); ctx.lineTo(winX + 90, 260);
+    ctx.moveTo(winX, 150); ctx.lineTo(winX + 180, 150);
     ctx.stroke();
 
     // Oblique morning sunbeams cutting through
     ctx.fillStyle = 'rgba(255, 242, 175, 0.22)';
     ctx.beginPath();
-    ctx.moveTo(150, 40);
-    ctx.lineTo(580, 540);
-    ctx.lineTo(180, 540);
+    ctx.moveTo(winX + 90, 40);
+    ctx.lineTo(winX + 520, 540);
+    ctx.lineTo(winX + 120, 540);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
 
     // Hanging potted plant
-    drawHangingPlant(820, 30);
+    drawHangingPlant(viewWidth - 140, 30);
 
     // Warm Oak Countertop in foreground
     ctx.fillStyle = '#C68B59';
-    ctx.fillRect(0, 430, V_WIDTH, 110);
+    ctx.fillRect(0, 430, viewWidth, 110);
     ctx.lineWidth = 3;
     ctx.strokeStyle = '#2B2118';
-    ctx.strokeRect(0, 430, V_WIDTH, 110);
+    ctx.strokeRect(0, 430, viewWidth, 110);
     ctx.fillStyle = '#DFC09E';
-    ctx.fillRect(0, 430, V_WIDTH, 14);
-    ctx.strokeRect(0, 430, V_WIDTH, 14);
+    ctx.fillRect(0, 430, viewWidth, 14);
+    ctx.strokeRect(0, 430, viewWidth, 14);
 
     // Warm ceramic coffee mug with animated curling steam
-    const mugX = 170;
+    const mugX = winX + 110;
     const mugY = 415;
     ctx.save();
     ctx.fillStyle = '#FAF6ED';
@@ -2128,7 +2519,7 @@
 
     // Animated cute fridge hopping happily on the oak counter!
     const hopY = Math.abs(Math.sin(now * 0.005)) * 14;
-    drawAnimatedMenuFridge(760, 410 - hopY);
+    drawAnimatedMenuFridge(viewWidth - 200, 410 - hopY);
   }
 
   function drawAnimatedMenuFridge(x, y) {
@@ -2208,17 +2599,17 @@
 
   function drawKitchenBackdrop() {
     ctx.fillStyle = '#F7F3E9';
-    ctx.fillRect(0, 0, V_WIDTH, V_HEIGHT);
+    ctx.fillRect(0, 0, viewWidth, V_HEIGHT);
 
     ctx.strokeStyle = 'rgba(210, 198, 180, 0.45)';
     ctx.lineWidth = 1.5;
     const tileSize = 60;
-    const offsetX = -(cameraX * 0.3) % tileSize;
-    for (let x = offsetX; x < V_WIDTH; x += tileSize) {
+    const offsetX = ((-cameraX * 0.3) % tileSize + tileSize) % tileSize;
+    for (let x = offsetX; x < viewWidth; x += tileSize) {
       ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, V_HEIGHT); ctx.stroke();
     }
     for (let y = 0; y < V_HEIGHT; y += tileSize) {
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(V_WIDTH, y); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(viewWidth, y); ctx.stroke();
     }
 
     // Windows with morning light
@@ -2668,6 +3059,45 @@
   function setupInputs() {
     window.addEventListener('keydown', (e) => {
       sfx.init();
+
+      const mechModal = document.getElementById('mechanic-modal');
+      const hintModal = document.getElementById('hint-modal');
+
+      if (mechModal && !mechModal.classList.contains('hidden')) {
+        if (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape') {
+          e.preventDefault();
+          sfx.playClick();
+          closeMechanicModal();
+        }
+        return;
+      }
+
+      if (hintModal && !hintModal.classList.contains('hidden')) {
+        if (e.code === 'Escape' || e.code === 'KeyH') {
+          e.preventDefault();
+          sfx.playClick();
+          closeHintModal();
+        }
+        return;
+      }
+
+      if (e.code === 'KeyF') {
+        toggleFullscreen();
+        return;
+      }
+      if (e.code === 'KeyH' && gameState === 'PLAYING' && !isGameplayPaused()) {
+        sfx.playClick();
+        showHintModal(currentLevel);
+        return;
+      }
+      if (e.code === 'KeyG' && gameState === 'PLAYING' && !isGameplayPaused()) {
+        sfx.playClick();
+        showMechanicModal(currentLevel, false);
+        return;
+      }
+
+      if (isGameplayPaused()) return;
+
       if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
       if (e.code === 'ArrowLeft' || e.code === 'KeyA' || e.code === 'KeyQ') keys.left = true;
       if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'KeyZ') {
@@ -2732,8 +3162,48 @@
       loadLevel(currentLevel, false);
     });
 
+    document.getElementById('btn-hud-guide').addEventListener('click', () => {
+      sfx.playClick();
+      showMechanicModal(currentLevel, false);
+    });
+
+    document.getElementById('btn-hud-hint').addEventListener('click', () => {
+      sfx.playClick();
+      showHintModal(currentLevel);
+    });
+
+    document.getElementById('btn-mechanic-ok').addEventListener('click', () => {
+      sfx.playClick();
+      closeMechanicModal();
+    });
+
+    document.getElementById('btn-close-hint').addEventListener('click', () => {
+      sfx.playClick();
+      closeHintModal();
+    });
+
+    document.getElementById('btn-hint-resume').addEventListener('click', () => {
+      sfx.playClick();
+      closeHintModal();
+    });
+
+    document.getElementById('btn-reveal-solution').addEventListener('click', () => {
+      sfx.playClick();
+      document.getElementById('hint-solution-wrap').classList.remove('hidden');
+      document.getElementById('btn-reveal-solution').classList.add('hidden');
+    });
+
+    document.querySelectorAll('.btn-fullscreen-toggle').forEach(btn => {
+      btn.addEventListener('click', () => {
+        sfx.playClick();
+        toggleFullscreen();
+      });
+    });
+
     document.getElementById('btn-hud-menu').addEventListener('click', () => {
       sfx.playClick();
+      closeMechanicModal();
+      closeHintModal();
       gameState = 'MENU';
       document.getElementById('menu-screen').classList.remove('hidden');
       document.getElementById('game-hud').classList.add('hidden');
@@ -2767,6 +3237,7 @@
 
     document.getElementById('btn-play').addEventListener('click', () => {
       sfx.playClick();
+      tryAutoFullscreenOnMobile();
       document.getElementById('menu-screen').classList.add('hidden');
       document.getElementById('game-hud').classList.remove('hidden');
       document.getElementById('touch-controls').classList.remove('hidden');
@@ -2862,6 +3333,7 @@
       if (isUnlocked) {
         card.addEventListener('click', () => {
           sfx.playClick();
+          tryAutoFullscreenOnMobile();
           document.getElementById('levels-modal').classList.add('hidden');
           document.getElementById('menu-screen').classList.add('hidden');
           document.getElementById('game-hud').classList.remove('hidden');
@@ -2983,8 +3455,16 @@
   // --- INIT (Synchronous UI & Input startup, non-blocking SDK) ---
   function init() {
     loadGameData();
+    updateCanvasViewport();
+    syncFullscreenUI();
     setupInputs();
     updateMenuStars();
+
+    window.addEventListener('resize', updateCanvasViewport);
+    window.addEventListener('orientationchange', () => setTimeout(updateCanvasViewport, 120));
+    document.addEventListener('fullscreenchange', syncFullscreenUI);
+    document.addEventListener('webkitfullscreenchange', syncFullscreenUI);
+
     requestAnimationFrame(gameLoop);
 
     // Initialize CrazyGames SDK asynchronously without blocking input or rendering

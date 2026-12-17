@@ -38,8 +38,9 @@
 html, body {
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
-  background-color: #1A1410;
+  background-color: var(--cream);
   font-family: 'Fredoka', 'Nunito', -apple-system, sans-serif;
   color: var(--ink);
   display: flex;
@@ -47,17 +48,22 @@ html, body {
   justify-content: center;
 }
 
-/* Responsive Game Viewport (Strict 16:9 without distortion on any phone) */
+/* Full-Bleed Game Viewport (Adapts cleanly across desktop, tablet, and widescreen phones) */
 #game-wrapper {
   position: relative;
-  width: min(100vw, calc(100vh * 16 / 9));
-  height: min(100vh, calc(100vw * 9 / 16));
-  max-width: 1280px;
-  max-height: 720px;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
   background: var(--cream);
   overflow: hidden;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6), 0 0 0 4px var(--ink);
-  border-radius: 4px;
+}
+
+@media (max-aspect-ratio: 6/5) {
+  #game-wrapper {
+    width: 100vw;
+    height: min(100dvh, calc(100vw * 9 / 16));
+    box-shadow: 0 10px 35px rgba(43, 33, 24, 0.18), 0 0 0 3px var(--ink);
+  }
 }
 
 /* Canvas fills container */
@@ -128,7 +134,7 @@ html, body {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 12px 18px;
+  padding: 12px max(18px, env(safe-area-inset-right)) 12px max(18px, env(safe-area-inset-left));
   pointer-events: none;
   z-index: 20;
 }
@@ -258,6 +264,46 @@ html, body {
   font-weight: 900;
 }
 
+/* Hint Pill Button */
+.btn-hint-pill {
+  background: #FFF6CC;
+  border: 2.5px solid var(--ink);
+  border-radius: 20px;
+  padding: 5px 12px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  font-family: inherit;
+  font-weight: 800;
+  font-size: 12px;
+  color: var(--ink);
+  box-shadow: var(--shadow-small);
+  transition: transform 0.1s ease, background 0.1s ease;
+}
+
+.btn-hint-pill:hover {
+  background: var(--accent-yellow);
+}
+
+.btn-hint-pill:active {
+  transform: translateY(3px);
+  box-shadow: 0 0 0 rgba(0,0,0,0);
+}
+
+.btn-hint-pill.pulse-hint {
+  background: var(--accent-yellow);
+  animation: pulse-badge 1.2s infinite;
+}
+
+.menu-fullscreen-btn {
+  position: absolute;
+  top: 14px;
+  right: max(16px, env(safe-area-inset-right));
+  z-index: 60;
+  pointer-events: auto;
+}
+
 /* ==========================================================================
    COMIC SPEECH BUBBLE (Level Devil Troll feedback)
    ========================================================================== */
@@ -300,10 +346,10 @@ html, body {
    ========================================================================== */
 .touch-layer {
   position: absolute;
-  bottom: 12px;
+  bottom: max(12px, env(safe-area-inset-bottom));
   left: 0;
   right: 0;
-  padding: 0 16px;
+  padding: 0 max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
@@ -842,6 +888,112 @@ html, body {
   box-shadow: var(--shadow-warm);
 }
 
+/* Mechanic Presentation & Hint Modals */
+.guide-card {
+  max-width: 470px;
+}
+
+.guide-badge {
+  display: inline-block;
+  background: var(--accent-red);
+  color: #FFF;
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  padding: 3px 12px;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  margin-bottom: 10px;
+}
+
+.mechanic-illus {
+  width: 112px;
+  height: 78px;
+  margin: 0 auto 10px;
+  background: #EFE7D6;
+  border: 2.5px solid var(--ink);
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow-small);
+}
+
+.mechanic-illus svg {
+  width: 88px;
+  height: 62px;
+  display: block;
+}
+
+.guide-title {
+  font-size: 22px;
+  font-weight: 900;
+  color: var(--ink);
+  margin-bottom: 8px;
+}
+
+.guide-desc {
+  font-size: 14px;
+  line-height: 1.45;
+  color: #4D3E32;
+  margin-bottom: 12px;
+}
+
+.mechanic-tip-box {
+  background: #FFF8E7;
+  border: 2px solid var(--ink);
+  border-radius: var(--radius-sm);
+  padding: 9px 12px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink);
+  text-align: left;
+  margin-bottom: 16px;
+}
+
+.mechanic-tip-box strong {
+  color: var(--accent-red);
+  margin-right: 4px;
+}
+
+.hint-section {
+  background: #FFF8E7;
+  border: 2.5px solid var(--ink);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  text-align: left;
+  margin-bottom: 12px;
+}
+
+.hint-solution-wrap {
+  background: #E8F7F0;
+  border: 2.5px solid #2F6946;
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  text-align: left;
+  margin-bottom: 14px;
+}
+
+.hint-label {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  color: var(--wood-dark);
+  margin-bottom: 4px;
+}
+
+.solution-label {
+  color: #2F6946;
+}
+
+.hint-text {
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink);
+  font-weight: 600;
+}
+
 .ad-spinner {
   width: 44px;
   height: 44px;
@@ -863,16 +1015,8 @@ html, body {
 
 /* Mobile & Compact Landscape Responsiveness */
 @media (max-width: 920px), (max-height: 500px) {
-  #game-wrapper {
-    width: min(100vw, calc(100vh * 16 / 9));
-    height: min(100vh, calc(100vw * 9 / 16));
-    border-radius: 0;
-    box-shadow: none;
-    border: none;
-  }
-
   .hud-layer {
-    padding: 8px 12px;
+    padding: 8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
   }
 
   .btn-icon {
@@ -881,8 +1025,12 @@ html, body {
   }
 
   .level-badge {
-    padding: 4px 10px;
-    font-size: 13px;
+    padding: 4px 9px;
+    font-size: 12px;
+  }
+
+  .level-sub {
+    display: none;
   }
 
   .food-tracker {
@@ -895,15 +1043,39 @@ html, body {
     height: 18px;
   }
 
-  .btn-ad-pill {
+  .btn-ad-pill, .btn-hint-pill {
     padding: 4px 8px;
     font-size: 10px;
+  }
+
+  .ad-extra {
+    display: none;
   }
 
   .wood-card {
     padding: 14px 18px;
     max-height: 92vh;
+    max-height: 92dvh;
     overflow-y: auto;
+  }
+
+  .mechanic-illus {
+    width: 92px;
+    height: 64px;
+    margin-bottom: 6px;
+  }
+
+  .mechanic-illus svg {
+    width: 74px;
+    height: 52px;
+  }
+
+  .guide-title {
+    font-size: 18px;
+  }
+
+  .guide-desc, .mechanic-tip-box, .hint-text {
+    font-size: 12.5px;
   }
 
   .title-azlay {

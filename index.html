@@ -34,8 +34,11 @@
         <button id="btn-hud-restart" class="btn-icon" title="Quick Restart (R)" aria-label="Restart">
           <svg viewBox="0 0 24 24" class="svg-icon"><path d="M17.65 6.35A7.958 7.958 0 0012 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0112 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
         </button>
+        <button id="btn-hud-guide" class="btn-icon" title="Obstacle Guide (G)" aria-label="Obstacle Guide">
+          <svg viewBox="0 0 24 24" class="svg-icon"><path d="M11 18h2v-2h-2v2zm1-16C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-14c-2.21 0-4 1.79-4 4h2c0-1.1.9-2 2-2s2 .9 2 2c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5 0-2.21-1.79-4-4-4z"/></svg>
+        </button>
         <div class="level-badge">
-          <span id="hud-level-title">Level 1</span>
+          <span id="hud-level-title">Level 1</span><span id="hud-level-sub" class="level-sub"></span>
         </div>
       </div>
 
@@ -84,15 +87,23 @@
       </div>
 
       <div class="hud-right">
+        <button id="btn-hud-hint" class="btn-hint-pill" title="Level Hint (H)" aria-label="Hint">
+          <svg viewBox="0 0 24 24" class="svg-pill-icon"><path d="M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7z" fill="#2B2118"/></svg>
+          <span class="hint-pill-text">HINT</span>
+        </button>
         <button id="btn-egg-magnet-ad" class="btn-ad-pill" title="Watch Ad to Stick Food with Magnet!">
           <span class="ad-pill-tag">AD</span>
           <svg viewBox="0 0 20 20" class="svg-pill-icon"><path d="M4 3v6a6 6 0 0 0 12 0V3h-3.5v6a2.5 2.5 0 0 1-5 0V3H4z" fill="#DE4B43" stroke="#2B2118" stroke-width="1.8"/><rect x="4" y="3" width="3.5" height="3" fill="#C8D3DB" stroke="#2B2118" stroke-width="1.5"/><rect x="12.5" y="3" width="3.5" height="3" fill="#C8D3DB" stroke="#2B2118" stroke-width="1.5"/></svg>
-          <span class="ad-pill-text">EGG MAGNET</span>
+          <span class="ad-pill-text"><span class="ad-extra">EGG </span>MAGNET</span>
         </button>
         <button id="btn-skip-level-ad" class="btn-ad-pill" title="Watch Ad to Skip this Level">
           <span class="ad-pill-tag">AD</span>
           <svg viewBox="0 0 20 20" class="svg-pill-icon"><path d="M3 4l8 6-8 6V4zm8 0l8 6-8 6V4z" fill="#2B2118"/></svg>
           <span class="ad-pill-text">SKIP</span>
+        </button>
+        <button id="btn-hud-fullscreen" class="btn-icon btn-fullscreen-toggle" title="Toggle Fullscreen (F)" aria-label="Toggle Fullscreen">
+          <svg viewBox="0 0 24 24" class="svg-icon icon-fs-enter"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+          <svg viewBox="0 0 24 24" class="svg-icon icon-fs-exit hidden"><path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg>
         </button>
       </div>
     </header>
@@ -125,6 +136,10 @@
 
     <!-- MAIN MENU OVERLAY -->
     <section id="menu-screen" class="overlay-screen active">
+      <button id="btn-menu-fullscreen" class="btn-icon menu-fullscreen-btn btn-fullscreen-toggle" title="Toggle Fullscreen (F)" aria-label="Toggle Fullscreen">
+        <svg viewBox="0 0 24 24" class="svg-icon icon-fs-enter"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>
+        <svg viewBox="0 0 24 24" class="svg-icon icon-fs-exit hidden"><path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg>
+      </button>
       <div class="menu-card wood-card">
         <div class="brand-badge">Azlay Studio</div>
         <h1 class="game-title">
@@ -250,6 +265,45 @@
         <div class="modal-actions">
           <button id="btn-finale-skins" class="btn-secondary">WEAR GOLDEN CROWN</button>
           <button id="btn-finale-levels" class="btn-primary">PLAY ANY LEVEL</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- NEW MECHANIC PRESENTATION MODAL -->
+    <section id="mechanic-modal" class="overlay-screen hidden">
+      <div class="modal-card wood-card guide-card">
+        <div id="mechanic-badge" class="guide-badge">NEW OBSTACLE</div>
+        <div id="mechanic-illus" class="mechanic-illus" aria-hidden="true"></div>
+        <h2 id="mechanic-title" class="guide-title">Obstacle Name</h2>
+        <p id="mechanic-desc" class="guide-desc"></p>
+        <div class="mechanic-tip-box">
+          <strong>TIP:</strong>
+          <span id="mechanic-how"></span>
+        </div>
+        <div class="modal-actions">
+          <button id="btn-mechanic-ok" class="btn-primary">GOT IT!</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- LEVEL HINT MODAL -->
+    <section id="hint-modal" class="overlay-screen hidden">
+      <div class="modal-card wood-card guide-card">
+        <div class="modal-header">
+          <h2 id="hint-modal-title">Level 1 Hint</h2>
+          <button id="btn-close-hint" class="btn-close" aria-label="Close">&times;</button>
+        </div>
+        <div class="hint-section">
+          <div class="hint-label">PUZZLE CLUE</div>
+          <p id="hint-clue-text" class="hint-text"></p>
+        </div>
+        <div id="hint-solution-wrap" class="hint-solution-wrap hidden">
+          <div class="hint-label solution-label">EXACT STRATEGY</div>
+          <p id="hint-solution-text" class="hint-text"></p>
+        </div>
+        <div class="modal-actions">
+          <button id="btn-reveal-solution" class="btn-secondary">SHOW STRATEGY</button>
+          <button id="btn-hint-resume" class="btn-primary">RESUME</button>
         </div>
       </div>
     </section>
